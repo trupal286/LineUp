@@ -1,16 +1,9 @@
 import { Link } from 'react-router-dom'
 import '../styles/auth.css'
 
-const DESKTOP_BENEFITS = [
-  'Live queue tracking wherever you are',
-  'Timely alerts before your turn arrives',
-  'Digital prescriptions saved after your visit',
-]
-
 /**
- * Shared responsive shell for auth pages:
- * - Phone / < lg: teal header band overlapping the ticket card.
- * - Laptop / >= lg: full-screen split layout with teal brand panel + centered form.
+ * Shared full-page single-column shell for auth pages:
+ * teal header band across the top overlapping the centered ticket card.
  */
 export default function AuthTicketLayout({
   statusLabel,
@@ -22,7 +15,7 @@ export default function AuthTicketLayout({
   children,
 }) {
   return (
-    <main className="auth-page">
+    <main className={`auth-page${wideDesktop ? ' is-wide' : ''}`}>
       <header className="auth-header">
         <div className="auth-header-inner">
           <div className="auth-brand-row">
@@ -35,34 +28,13 @@ export default function AuthTicketLayout({
             </span>
           </div>
 
-          <div className="auth-mobile-intro">
-            <h1 className="auth-title">{title}</h1>
-            <p className="auth-subtitle">{subtitle}</p>
-          </div>
-
-          <div className="auth-desktop-brand">
-            <h1 className="auth-tagline">
-              Skip the waiting room. Wait wherever you are.
-            </h1>
-            <ul className="auth-benefits">
-              {DESKTOP_BENEFITS.map((benefit) => (
-                <li key={benefit} className="auth-benefit-item">
-                  <span className="auth-benefit-dot" aria-hidden="true" />
-                  <span>{benefit}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
+          <h1 className="auth-title">{title}</h1>
+          <p className="auth-subtitle">{subtitle}</p>
         </div>
       </header>
 
       <div className="auth-content">
-        <div className={`auth-content-inner${wideDesktop ? ' is-wide' : ''}`}>
-          <div className="auth-desktop-intro">
-            <h2 className="auth-desktop-title">{title}</h2>
-            <p className="auth-desktop-subtitle">{subtitle}</p>
-          </div>
-
+        <div className="auth-content-inner">
           <section aria-label={ticketAriaLabel} className="auth-ticket">
             <div className="auth-ticket-top">{ticketTop}</div>
 

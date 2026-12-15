@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import AuthFormField from '../components/AuthFormField'
 import AuthTicketLayout from '../components/AuthTicketLayout'
+import { saveAuthSession, signupRequest } from '../utils/authApi'
 import {
   validateConsent,
   validateEmail,
@@ -30,11 +31,14 @@ export default function SignupPage() {
   })
   const [errors, setErrors] = useState({})
   const [touched, setTouched] = useState({})
+  const [submitError, setSubmitError] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
 
   function handleChange(event) {
     const { name, type, value, checked } = event.target
     const nextValue = type === 'checkbox' ? checked : value
     setFormData((prev) => ({ ...prev, [name]: nextValue }))
+    if (submitError) setSubmitError('')
 
     if (touched[name] || type === 'checkbox') {
       const validate = FIELD_VALIDATORS[name]
@@ -52,7 +56,7 @@ export default function SignupPage() {
     setErrors((prev) => ({ ...prev, [name]: fieldError }))
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
     const validationErrors = validateSignupForm(formData)
     setTouched({
@@ -63,21 +67,33 @@ export default function SignupPage() {
       consent: true,
     })
     setErrors(validationErrors)
+    setSubmitError('')
 
     if (Object.keys(validationErrors).length > 0) {
       return
     }
 
-    console.log('Signup form submitted:', {
-      role: 'patient',
-      fullName: formData.fullName.trim(),
-      phone: formData.phone.trim(),
-      email: formData.email.trim(),
-      password: formData.password,
-      consent: formData.consent,
-    })
-
-    navigate('/my-token')
+    setIsSubmitting(true)
+    try {
+      const response = await signupRequest({
+        fullName: formData.fullName.trim(),
+        phone: formData.phone.trim(),
+        email: formData.email.trim(),
+        password: formData.password,
+        consent: formData.consent,
+      })
+      saveAuthSession(response)
+      navigate('/my-token')
+    } catch (error) {
+      if (error.fieldErrors && Object.keys(error.fieldErrors).length > 0) {
+        setErrors((prev) => ({ ...prev, ...error.fieldErrors }))
+      }
+      setSubmitError(
+        error.message || 'Unable to create account. Please try again.',
+      )
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   const ticketTop = (
@@ -97,6 +113,12 @@ export default function SignupPage() {
       wideDesktop
     >
       <form className="auth-form" onSubmit={handleSubmit} noValidate>
+        {submitError && (
+          <p className="auth-form-alert" role="alert">
+            {submitError}
+          </p>
+        )}
+
         <div className="auth-form-grid">
           <AuthFormField
             id="signup-full-name"
@@ -181,9 +203,9 @@ export default function SignupPage() {
         <button
           type="submit"
           className="auth-submit-btn"
-          disabled={!formData.consent}
+          disabled={!formData.consent || isSubmitting}
         >
-          Sign up
+          {isSubmitting ? 'Signing up...' : 'Sign up'}
         </button>
       </form>
 

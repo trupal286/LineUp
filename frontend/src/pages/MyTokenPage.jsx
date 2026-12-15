@@ -1,4 +1,12 @@
+import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { mockTokenData } from '../data/mockTokenData'
+import {
+  clearAuthSession,
+  getAuthSession,
+  getMeRequest,
+  saveAuthSession,
+} from '../utils/authApi'
 
 const MAX_UNTRUNCATED_AHEAD = 5
 const VISIBLE_MIDDLE_DOTS_WHEN_LONG = 2
@@ -75,6 +83,47 @@ function hasValidTokenData(data) {
 }
 
 export default function MyTokenPage() {
+  const navigate = useNavigate()
+  const [session, setSession] = useState(() => getAuthSession())
+
+  useEffect(() => {
+    const current = getAuthSession()
+    if (!current?.token) {
+      navigate('/login', { replace: true })
+      return
+    }
+
+    let cancelled = false
+    getMeRequest(current.token)
+      .then((data) => {
+        if (cancelled) return
+        const updated = {
+          token: current.token,
+          user: data.user,
+          patient: data.patient,
+          clinicStaff: current.clinicStaff || [],
+        }
+        saveAuthSession(updated)
+        setSession(updated)
+      })
+      .catch((error) => {
+        if (cancelled) return
+        if (error.status === 401) {
+          clearAuthSession()
+          navigate('/login', { replace: true })
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [navigate])
+
+  function handleLogout() {
+    clearAuthSession()
+    navigate('/login', { replace: true })
+  }
+
   if (!hasValidTokenData(mockTokenData)) {
     return (
       <main className="min-h-screen bg-background px-4 py-8 text-ink">
@@ -112,14 +161,30 @@ export default function MyTokenPage() {
       >
         <div className="mx-auto w-full max-w-md md:max-w-xl lg:max-w-4xl">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-lg font-bold tracking-tight">LineUp</span>
-            <span
-              role="status"
-              className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-white backdrop-blur-xs"
-            >
-              <span className="h-2 w-2 rounded-full bg-white" aria-hidden="true" />
-              <span>{header.statusLabel}</span>
-            </span>
+            <div className="flex items-center gap-2.5">
+              <span className="text-lg font-bold tracking-tight">LineUp</span>
+              {session?.user?.fullName && (
+                <span className="hidden text-xs font-medium text-white/80 sm:inline">
+                  • {session.user.fullName}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <span
+                role="status"
+                className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-white backdrop-blur-xs"
+              >
+                <span className="h-2 w-2 rounded-full bg-white" aria-hidden="true" />
+                <span>{header.statusLabel}</span>
+              </span>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="cursor-pointer rounded-full border border-white/25 bg-white/10 px-3 py-1 text-xs font-semibold text-white transition hover:bg-white/20"
+              >
+                Log out
+              </button>
+            </div>
           </div>
 
           <h1 className="mt-5 text-2xl font-extrabold tracking-tight sm:text-3xl">

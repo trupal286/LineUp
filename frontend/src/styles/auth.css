@@ -260,6 +260,17 @@
   line-height: 1.35;
 }
 
+.auth-form-alert {
+  border-radius: 0.75rem;
+  border: 1px solid rgba(185, 28, 28, 0.25);
+  background-color: rgba(185, 28, 28, 0.06);
+  padding: 0.625rem 0.875rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-danger);
+  line-height: 1.4;
+}
+
 /* Consent checkbox */
 .auth-checkbox-row {
   display: flex;

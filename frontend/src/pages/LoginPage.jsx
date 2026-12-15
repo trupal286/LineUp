@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import AuthFormField from '../components/AuthFormField'
 import AuthTicketLayout from '../components/AuthTicketLayout'
+import { loginRequest, saveAuthSession } from '../utils/authApi'
 import {
   validateEmailOrPhone,
   validateLoginForm,
@@ -22,10 +23,13 @@ export default function LoginPage() {
   })
   const [errors, setErrors] = useState({})
   const [touched, setTouched] = useState({})
+  const [submitError, setSubmitError] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
 
   function handleChange(event) {
     const { name, value } = event.target
     setFormData((prev) => ({ ...prev, [name]: value }))
+    if (submitError) setSubmitError('')
 
     if (touched[name]) {
       const validate = FIELD_VALIDATORS[name]
@@ -42,23 +46,34 @@ export default function LoginPage() {
     setErrors((prev) => ({ ...prev, [name]: fieldError }))
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
     const validationErrors = validateLoginForm(formData)
     setTouched({ emailOrPhone: true, password: true })
     setErrors(validationErrors)
+    setSubmitError('')
 
     if (Object.keys(validationErrors).length > 0) {
       return
     }
 
-    console.log('Login form submitted:', {
-      role,
-      emailOrPhone: formData.emailOrPhone.trim(),
-      password: formData.password,
-    })
-
-    navigate('/my-token')
+    setIsSubmitting(true)
+    try {
+      const response = await loginRequest({
+        role,
+        emailOrPhone: formData.emailOrPhone.trim(),
+        password: formData.password,
+      })
+      saveAuthSession(response)
+      navigate('/my-token')
+    } catch (error) {
+      if (error.fieldErrors && Object.keys(error.fieldErrors).length > 0) {
+        setErrors((prev) => ({ ...prev, ...error.fieldErrors }))
+      }
+      setSubmitError(error.message || 'Unable to log in. Please try again.')
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   const ticketTop = (
@@ -69,7 +84,10 @@ export default function LoginPage() {
           type="button"
           className={`auth-role-btn${role === 'patient' ? ' is-active' : ''}`}
           aria-pressed={role === 'patient'}
-          onClick={() => setRole('patient')}
+          onClick={() => {
+            setRole('patient')
+            setSubmitError('')
+          }}
         >
           Patient
         </button>
@@ -77,7 +95,10 @@ export default function LoginPage() {
           type="button"
           className={`auth-role-btn${role === 'clinic' ? ' is-active' : ''}`}
           aria-pressed={role === 'clinic'}
-          onClick={() => setRole('clinic')}
+          onClick={() => {
+            setRole('clinic')
+            setSubmitError('')
+          }}
         >
           Clinic
         </button>
@@ -98,6 +119,12 @@ export default function LoginPage() {
       ticketTop={ticketTop}
     >
       <form className="auth-form" onSubmit={handleSubmit} noValidate>
+        {submitError && (
+          <p className="auth-form-alert" role="alert">
+            {submitError}
+          </p>
+        )}
+
         <AuthFormField
           id="login-identifier"
           name="emailOrPhone"
@@ -124,8 +151,12 @@ export default function LoginPage() {
           showPasswordToggle
         />
 
-        <button type="submit" className="auth-submit-btn">
-          Log in
+        <button
+          type="submit"
+          className="auth-submit-btn"
+          disabled={isSubmitting}
+        >
+          {isSubmitting ? 'Logging in...' : 'Log in'}
         </button>
       </form>
 

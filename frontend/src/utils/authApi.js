@@ -1,0 +1,96 @@
+const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
+const AUTH_TOKEN_KEY = 'lineup_auth_token'
+const AUTH_SESSION_KEY = 'lineup_auth_session'
+
+async function request(path, options = {}) {
+  const { headers = {}, ...rest } = options
+  let response
+
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      headers: {
+        'Content-Type': 'application/json',
+        ...headers,
+      },
+      ...rest,
+    })
+  } catch {
+    const error = new Error(
+      'Cannot reach the LineUp server. Make sure the backend is running.',
+    )
+    error.status = 0
+    error.fieldErrors = {}
+    throw error
+  }
+
+  let data = null
+  try {
+    data = await response.json()
+  } catch {
+    data = null
+  }
+
+  if (!response.ok) {
+    const error = new Error(data?.message || 'Request failed.')
+    error.status = response.status
+    error.fieldErrors = data?.errors || {}
+    throw error
+  }
+
+  return data
+}
+
+export function signupRequest(payload) {
+  return request('/api/auth/signup', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function loginRequest(payload) {
+  return request('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function getMeRequest(token) {
+  return request('/api/auth/me', {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  })
+}
+
+export function saveAuthSession({ token, user, patient = null, clinicStaff = [] }) {
+  if (!token || !user) return
+  localStorage.setItem(AUTH_TOKEN_KEY, token)
+  localStorage.setItem(
+    AUTH_SESSION_KEY,
+    JSON.stringify({ user, patient, clinicStaff }),
+  )
+}
+
+export function getAuthSession() {
+  const token = localStorage.getItem(AUTH_TOKEN_KEY)
+  if (!token) return null
+
+  try {
+    const rawSession = localStorage.getItem(AUTH_SESSION_KEY)
+    const parsed = rawSession ? JSON.parse(rawSession) : {}
+    return {
+      token,
+      user: parsed.user || null,
+      patient: parsed.patient || null,
+      clinicStaff: parsed.clinicStaff || [],
+    }
+  } catch {
+    return { token, user: null, patient: null, clinicStaff: [] }
+  }
+}
+
+export function clearAuthSession() {
+  localStorage.removeItem(AUTH_TOKEN_KEY)
+  localStorage.removeItem(AUTH_SESSION_KEY)
+}

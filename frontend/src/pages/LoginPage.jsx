@@ -65,7 +65,9 @@ export default function LoginPage() {
         password: formData.password,
       })
       saveAuthSession(response)
-      navigate('/my-token')
+      const isClinicStaff =
+        response?.user?.role && response.user.role !== 'patient'
+      navigate(isClinicStaff ? '/clinic' : '/my-token')
     } catch (error) {
       if (error.fieldErrors && Object.keys(error.fieldErrors).length > 0) {
         setErrors((prev) => ({ ...prev, ...error.fieldErrors }))

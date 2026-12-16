@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { mockTokenData } from '../data/mockTokenData'
 import {
   clearAuthSession,
@@ -177,6 +177,12 @@ export default function MyTokenPage() {
                 <span className="h-2 w-2 rounded-full bg-white" aria-hidden="true" />
                 <span>{header.statusLabel}</span>
               </span>
+              <Link
+                to="/patients"
+                className="rounded-full border border-white/25 bg-white/10 px-3 py-1 text-xs font-semibold text-white transition hover:bg-white/20"
+              >
+                Family members
+              </Link>
               <button
                 type="button"
                 onClick={handleLogout}

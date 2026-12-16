@@ -83,7 +83,7 @@ export default function SignupPage() {
         consent: formData.consent,
       })
       saveAuthSession(response)
-      navigate('/my-token')
+      navigate('/patients/new', { state: { isFirstPatient: true } })
     } catch (error) {
       if (error.fieldErrors && Object.keys(error.fieldErrors).length > 0) {
         setErrors((prev) => ({ ...prev, ...error.fieldErrors }))

@@ -1,0 +1,918 @@
+/* External stylesheet for Patient Profiles, Patient Form, and PatientPicker */
+
+.patients-page {
+  min-height: 100dvh;
+  background-color: var(--color-background);
+  color: var(--color-ink);
+  padding-bottom: 3rem;
+}
+
+.patients-header {
+  background-color: var(--color-primary);
+  color: #ffffff;
+  padding: 1.5rem 1rem 4.75rem;
+}
+
+.patients-header-inner,
+.patients-main {
+  width: 100%;
+  max-width: 48rem;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.patients-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.625rem;
+}
+
+.patients-brand-group {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.patients-brand {
+  font-size: 1.125rem;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: #ffffff;
+  text-decoration: none;
+}
+
+.patients-nav-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.patients-header-link,
+.patients-logout-btn {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background-color: rgba(255, 255, 255, 0.12);
+  padding: 0.32rem 0.85rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #ffffff;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+
+.patients-header-link:hover,
+.patients-logout-btn:hover {
+  background-color: rgba(255, 255, 255, 0.24);
+}
+
+.patients-title {
+  margin-top: 1.25rem;
+  font-size: 1.625rem;
+  line-height: 1.2;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+}
+
+.patients-subtitle {
+  margin-top: 0.375rem;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+/* Main overlapping ticket container */
+.patients-main {
+  margin-top: -3rem;
+  padding: 0 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.patients-ticket {
+  overflow: hidden;
+  border-radius: 1rem;
+  background-color: #ffffff;
+  box-shadow: 0 4px 14px rgba(22, 48, 46, 0.08);
+  border: 1px solid rgba(22, 48, 46, 0.06);
+}
+
+.patients-ticket-top {
+  padding: 1.125rem 1.25rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.patients-tear-line {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.patients-tear-notch {
+  width: 1.5rem;
+  height: 1.5rem;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background-color: var(--color-background);
+  box-shadow: inset 0 2px 4px rgba(22, 48, 46, 0.08);
+}
+
+.patients-tear-notch-left {
+  margin-left: -0.75rem;
+}
+
+.patients-tear-notch-right {
+  margin-right: -0.75rem;
+}
+
+.patients-tear-dashes {
+  width: 100%;
+  border-top: 2px dashed rgba(22, 48, 46, 0.15);
+}
+
+.patients-ticket-body {
+  padding: 1.25rem;
+}
+
+/* Buttons */
+.patients-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  border: none;
+  border-radius: 0.75rem;
+  background-color: var(--color-primary);
+  padding: 0.725rem 1.125rem;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: #ffffff;
+  cursor: pointer;
+  text-decoration: none;
+  transition: filter 150ms ease, opacity 150ms ease;
+}
+
+.patients-btn-primary:hover:not(:disabled) {
+  filter: brightness(0.93);
+}
+
+.patients-btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.patients-btn-sm {
+  padding: 0.55rem 0.9rem;
+  font-size: 0.8125rem;
+}
+
+.patients-btn-outline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  border-radius: 0.75rem;
+  border: 1px solid rgba(22, 48, 46, 0.2);
+  background-color: #ffffff;
+  padding: 0.625rem 0.95rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--color-ink);
+  cursor: pointer;
+  text-decoration: none;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.patients-btn-outline:hover:not(:disabled) {
+  background-color: var(--color-background);
+}
+
+.patients-btn-outline:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.patients-btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 0.75rem;
+  background-color: var(--color-danger);
+  padding: 0.55rem 0.9rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: #ffffff;
+  cursor: pointer;
+  transition: filter 150ms ease, opacity 150ms ease;
+}
+
+.patients-btn-danger:hover:not(:disabled) {
+  filter: brightness(0.92);
+}
+
+.patients-btn-danger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.patients-btn-danger-outline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.75rem;
+  border: 1px solid rgba(185, 28, 28, 0.3);
+  background-color: rgba(185, 28, 28, 0.06);
+  padding: 0.55rem 0.9rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-danger);
+  cursor: pointer;
+}
+
+.patients-btn-danger-outline:hover:not(:disabled) {
+  background-color: rgba(185, 28, 28, 0.12);
+}
+
+.patients-btn-ghost {
+  border: none;
+  background: transparent;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: rgba(22, 48, 46, 0.75);
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.patients-btn-ghost:hover {
+  color: var(--color-ink);
+  text-decoration: underline;
+}
+
+/* Status & error banners */
+.patients-alert-error {
+  border-radius: 0.75rem;
+  border: 1px solid rgba(185, 28, 28, 0.3);
+  background-color: rgba(185, 28, 28, 0.08);
+  padding: 0.75rem 0.875rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--color-danger);
+}
+
+.patients-alert-success {
+  border-radius: 0.75rem;
+  border: 1px solid rgba(15, 118, 110, 0.3);
+  background-color: rgba(15, 118, 110, 0.1);
+  padding: 0.75rem 0.875rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--color-primary);
+}
+
+/* Family members card grid */
+.patients-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.875rem;
+}
+
+.patient-card {
+  border-radius: 0.875rem;
+  border: 1px solid rgba(22, 48, 46, 0.1);
+  background-color: var(--color-background);
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+}
+
+.patient-card-top {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+}
+
+.patient-avatar {
+  width: 2.875rem;
+  height: 2.875rem;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background-color: var(--color-primary);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.patient-card-name {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--color-ink);
+}
+
+.patient-card-meta {
+  margin-top: 0.15rem;
+  font-size: 0.8125rem;
+  color: rgba(22, 48, 46, 0.72);
+}
+
+.patient-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.patient-delete-confirm {
+  border-radius: 0.75rem;
+  border: 1px solid rgba(185, 28, 28, 0.25);
+  background-color: #ffffff;
+  padding: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+
+.patient-delete-prompt {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+/* Empty state */
+.patients-empty {
+  text-align: center;
+  padding: 2rem 1rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.patients-empty-badge {
+  width: 3.25rem;
+  height: 3.25rem;
+  border-radius: 9999px;
+  background-color: rgba(15, 118, 110, 0.12);
+  color: var(--color-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.375rem;
+  font-weight: 800;
+}
+
+.patients-empty-title {
+  font-size: 1.125rem;
+  font-weight: 800;
+  color: var(--color-ink);
+}
+
+.patients-empty-desc {
+  max-width: 24rem;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: rgba(22, 48, 46, 0.72);
+}
+
+/* Shared PatientForm */
+.patient-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.125rem;
+}
+
+.patient-form-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.patient-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.patient-label {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.patient-required {
+  color: var(--color-danger);
+  margin-left: 0.15rem;
+}
+
+.patient-input,
+.patient-textarea {
+  width: 100%;
+  border-radius: 0.75rem;
+  border: 1px solid rgba(22, 48, 46, 0.2);
+  background-color: #ffffff;
+  padding: 0.7rem 0.875rem;
+  font-size: 0.9375rem;
+  color: var(--color-ink);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.patient-textarea {
+  min-height: 4.5rem;
+  resize: vertical;
+}
+
+.patient-input:focus,
+.patient-textarea:focus {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.16);
+}
+
+.patient-input.is-error,
+.patient-textarea.is-error {
+  border-color: var(--color-danger);
+}
+
+.patient-field-error {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--color-danger);
+}
+
+/* Selectable chips (gender, conditions, blood group) */
+.patient-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.patient-chip {
+  border-radius: 9999px;
+  border: 1px solid rgba(22, 48, 46, 0.2);
+  background-color: #ffffff;
+  padding: 0.45rem 0.9rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: rgba(22, 48, 46, 0.82);
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.patient-chip:hover {
+  background-color: var(--color-background);
+}
+
+.patient-chip.is-selected {
+  background-color: var(--color-primary);
+  border-color: var(--color-primary);
+  color: #ffffff;
+}
+
+.patient-chip:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+/* Optional medical section */
+.patient-optional-box {
+  border-radius: 0.875rem;
+  border: 1px solid rgba(22, 48, 46, 0.1);
+  background-color: var(--color-background);
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.patient-optional-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.patient-optional-title {
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: var(--color-ink);
+}
+
+.patient-optional-note {
+  margin-top: 0.2rem;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: rgba(22, 48, 46, 0.72);
+}
+
+/* Consent row */
+.patient-consent-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  cursor: pointer;
+}
+
+.patient-checkbox {
+  margin-top: 0.15rem;
+  width: 1.125rem;
+  height: 1.125rem;
+  flex-shrink: 0;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+
+.patient-consent-label {
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: rgba(22, 48, 46, 0.86);
+}
+
+.patient-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  padding-top: 0.25rem;
+}
+
+.patient-leave-warning {
+  border-radius: 0.875rem;
+  border: 1px solid rgba(180, 83, 9, 0.35);
+  background-color: #fffbeb;
+  padding: 0.875rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+
+.patient-leave-warning-text {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--color-warning);
+}
+
+/* Reusable PatientPicker cards */
+.patient-picker-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.patient-picker-card {
+  width: 100%;
+  text-align: left;
+  border-radius: 0.875rem;
+  border: 1.5px solid rgba(22, 48, 46, 0.14);
+  background-color: #ffffff;
+  padding: 0.875rem 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+}
+
+.patient-picker-card:hover {
+  background-color: var(--color-background);
+}
+
+.patient-picker-card.is-selected {
+  border-color: var(--color-primary);
+  background-color: rgba(15, 118, 110, 0.06);
+  box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.16);
+}
+
+.patient-picker-check {
+  width: 1.375rem;
+  height: 1.375rem;
+  border-radius: 9999px;
+  border: 2px solid rgba(22, 48, 46, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.patient-picker-card.is-selected .patient-picker-check {
+  border-color: var(--color-primary);
+  background-color: var(--color-primary);
+}
+
+/* Info & helper notes + For me / For someone else toggle */
+.patient-info-box {
+  border-radius: 0.75rem;
+  border: 1px solid rgba(15, 118, 110, 0.22);
+  background-color: rgba(15, 118, 110, 0.08);
+  padding: 0.75rem 0.95rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--color-ink);
+}
+
+.patient-subject-toggle {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.625rem;
+}
+
+.patient-toggle-btn {
+  border-radius: 0.75rem;
+  border: 1.5px solid rgba(15, 118, 110, 0.35);
+  background-color: #ffffff;
+  padding: 0.65rem 0.9rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--color-primary);
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.patient-toggle-btn:hover:not(.is-selected) {
+  background-color: var(--color-background);
+}
+
+.patient-toggle-btn.is-selected {
+  background-color: var(--color-primary);
+  border-color: var(--color-primary);
+  color: #ffffff;
+}
+
+.patient-toggle-btn:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.patient-accuracy-note {
+  margin-top: -0.5rem;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: rgba(22, 48, 46, 0.7);
+}
+
+.patient-todo-box {
+  border-radius: 0.875rem;
+  border: 1.5px dashed rgba(15, 118, 110, 0.3);
+  background-color: var(--color-background);
+  padding: 1rem;
+}
+
+/* 3-Step PatientForm Wizard (phone-first + laptop 2-column) */
+.patients-page.is-wizard-page {
+  padding-bottom: 6.5rem;
+}
+
+.patient-wizard {
+  display: block;
+}
+
+.patient-wizard-rail {
+  display: none;
+}
+
+.patient-wizard-main {
+  width: 100%;
+}
+
+.patient-mobile-progress {
+  margin-bottom: 1rem;
+  border-radius: 1rem;
+  background-color: #ffffff;
+  border: 1px solid rgba(22, 48, 46, 0.08);
+  box-shadow: 0 2px 10px rgba(22, 48, 46, 0.06);
+  padding: 0.875rem 1rem;
+}
+
+.patient-mobile-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.patient-mobile-step-count {
+  font-size: 0.8125rem;
+  font-weight: 800;
+  color: var(--color-primary);
+}
+
+.patient-mobile-step-name {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: rgba(22, 48, 46, 0.72);
+}
+
+.patient-progress-track {
+  width: 100%;
+  height: 0.5rem;
+  border-radius: 9999px;
+  background-color: rgba(15, 118, 110, 0.14);
+  overflow: hidden;
+}
+
+.patient-progress-fill {
+  height: 100%;
+  border-radius: 9999px;
+  background-color: var(--color-primary);
+  transition: width 200ms ease;
+}
+
+/* Tap-friendly >= 44px controls on phone */
+.patient-wizard .patient-input,
+.patient-wizard .patient-toggle-btn,
+.patient-wizard .patient-chip,
+.patient-wizard .patients-btn-primary,
+.patient-wizard .patients-btn-outline {
+  min-height: 2.75rem;
+}
+
+.patient-review-summary {
+  border-radius: 0.875rem;
+  border: 1px solid rgba(22, 48, 46, 0.1);
+  background-color: var(--color-background);
+  padding: 0.875rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+/* Fixed bottom Back / Next bar on phone */
+.patient-wizard-actions {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  background-color: #ffffff;
+  border-top: 1px solid rgba(22, 48, 46, 0.12);
+  box-shadow: 0 -4px 16px rgba(22, 48, 46, 0.08);
+  padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom));
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+/* Tablet and laptop responsive layout */
+@media (min-width: 768px) {
+  .patients-header {
+    padding: 2rem 2rem 5.25rem;
+  }
+
+  .patients-title {
+    font-size: 1.875rem;
+  }
+
+  .patients-main {
+    margin-top: -3.25rem;
+    padding: 0 2rem;
+    gap: 1.25rem;
+  }
+
+  .patients-ticket-top,
+  .patients-ticket-body {
+    padding: 1.375rem 1.75rem;
+  }
+
+  .patients-grid,
+  .patient-picker-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .patient-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Laptop (lg and above): two-column wizard (left steps rail + right card) */
+@media (min-width: 1024px) {
+  .patients-page.is-wizard-page {
+    padding-bottom: 3rem;
+  }
+
+  .patients-header-inner.is-wizard,
+  .patients-main.is-wizard {
+    max-width: 60rem;
+  }
+
+  .patient-wizard {
+    display: grid;
+    grid-template-columns: 18.5rem minmax(0, 1fr);
+    gap: 1.5rem;
+    align-items: start;
+  }
+
+  .patient-wizard-rail {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  .patient-mobile-progress {
+    display: none;
+  }
+
+  .patient-steps-card {
+    padding: 1rem;
+  }
+
+  .patient-steps-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .patient-step-item {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    border-radius: 0.75rem;
+    padding: 0.7rem 0.75rem;
+    transition: background-color 150ms ease;
+  }
+
+  .patient-step-item.is-current {
+    background-color: rgba(15, 118, 110, 0.09);
+  }
+
+  .patient-step-marker {
+    width: 2rem;
+    height: 2rem;
+    flex-shrink: 0;
+    border-radius: 9999px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.875rem;
+    font-weight: 800;
+  }
+
+  .patient-step-item.is-done .patient-step-marker {
+    background-color: rgba(15, 118, 110, 0.14);
+    color: var(--color-primary);
+  }
+
+  .patient-step-item.is-current .patient-step-marker {
+    background-color: var(--color-primary);
+    color: #ffffff;
+  }
+
+  .patient-step-item.is-upcoming .patient-step-marker {
+    border: 1.5px solid rgba(22, 48, 46, 0.22);
+    color: rgba(22, 48, 46, 0.55);
+  }
+
+  .patient-step-title {
+    font-size: 0.9375rem;
+    font-weight: 700;
+    color: var(--color-ink);
+  }
+
+  .patient-step-item.is-upcoming .patient-step-title {
+    color: rgba(22, 48, 46, 0.6);
+  }
+
+  .patient-step-desc {
+    margin-top: 0.1rem;
+    font-size: 0.75rem;
+    color: rgba(22, 48, 46, 0.65);
+  }
+
+  /* Inline Back / Next at the bottom of the right-hand card on laptop */
+  .patient-wizard-actions {
+    position: static;
+    background-color: transparent;
+    border-top: 1px dashed rgba(22, 48, 46, 0.15);
+    box-shadow: none;
+    padding: 1rem 0 0;
+    margin-top: 0.25rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+}

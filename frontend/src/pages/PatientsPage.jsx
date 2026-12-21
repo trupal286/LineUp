@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
   calculateAge,
@@ -7,7 +7,7 @@ import {
   getPatients,
 } from '../api/patients'
 import '../styles/patients.css'
-import { clearAuthSession } from '../utils/authApi'
+import { clearAuthSession, handleUnauthorizedError } from '../utils/authApi'
 
 export default function PatientsPage() {
   const navigate = useNavigate()
@@ -15,43 +15,49 @@ export default function PatientsPage() {
 
   const [patients, setPatients] = useState([])
   const [isLoading, setIsLoading] = useState(true)
-  const [serverError, setServerError] = useState('')
+  const [loadError, setLoadError] = useState('')
+  const [actionError, setActionError] = useState('')
   const [savedBanner, setSavedBanner] = useState(
     location.state?.savedMessage || '',
   )
   const [confirmDeleteId, setConfirmDeleteId] = useState('')
   const [deletingId, setDeletingId] = useState('')
 
-  useEffect(() => {
-    let cancelled = false
-    setIsLoading(true)
-    setServerError('')
+  const loadPatients = useCallback(
+    async (isCancelled = () => false) => {
+      setIsLoading(true)
+      setLoadError('')
+      setActionError('')
 
-    getPatients()
-      .then((list) => {
-        if (!cancelled) {
+      try {
+        const list = await getPatients()
+        if (!isCancelled()) {
           setPatients(list)
         }
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setServerError(error.message || 'Unable to load family members.')
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
+      } catch (error) {
+        if (isCancelled()) return
+        if (handleUnauthorizedError(error, navigate)) return
+        setLoadError(error.message || 'Unable to load family members.')
+      } finally {
+        if (!isCancelled()) {
           setIsLoading(false)
         }
-      })
+      }
+    },
+    [navigate],
+  )
 
+  useEffect(() => {
+    let cancelled = false
+    loadPatients(() => cancelled)
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [loadPatients])
 
   async function handleConfirmDelete(patientId) {
     setDeletingId(patientId)
-    setServerError('')
+    setActionError('')
     setSavedBanner('')
 
     try {
@@ -59,7 +65,9 @@ export default function PatientsPage() {
       setPatients((prev) => prev.filter((item) => item.id !== patientId))
       setConfirmDeleteId('')
     } catch (error) {
-      setServerError(error.message || 'Unable to delete patient profile.')
+      if (handleUnauthorizedError(error, navigate)) return
+      setConfirmDeleteId('')
+      setActionError(error.message || 'Unable to delete patient profile.')
     } finally {
       setDeletingId('')
     }
@@ -141,18 +149,30 @@ export default function PatientsPage() {
               </p>
             )}
 
-            {serverError && (
+            {actionError && (
               <p
                 className="patients-alert-error"
                 role="alert"
                 style={{ marginBottom: '1rem' }}
               >
-                {serverError}
+                {actionError}
               </p>
             )}
 
             {isLoading ? (
               <p className="patient-card-meta">Loading family members...</p>
+            ) : loadError ? (
+              <div className="patients-empty" role="alert">
+                <h2 className="patients-empty-title">Could not load patients</h2>
+                <p className="patients-empty-desc">{loadError}</p>
+                <button
+                  type="button"
+                  className="patients-btn-primary"
+                  onClick={() => loadPatients()}
+                >
+                  Retry
+                </button>
+              </div>
             ) : patients.length === 0 ? (
               <div className="patients-empty">
                 <span className="patients-empty-badge" aria-hidden="true">

@@ -3,7 +3,11 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { createPatient, getPatients, updatePatient } from '../api/patients'
 import PatientForm from '../components/PatientForm'
 import '../styles/patients.css'
-import { clearAuthSession, getAuthSession } from '../utils/authApi'
+import {
+  clearAuthSession,
+  getAuthSession,
+  handleUnauthorizedError,
+} from '../utils/authApi'
 
 export default function PatientFormPage() {
   const { id } = useParams()
@@ -44,9 +48,9 @@ export default function PatientFormPage() {
         }
       })
       .catch((error) => {
-        if (!cancelled) {
-          setLoadError(error.message || 'Unable to load patient details.')
-        }
+        if (cancelled) return
+        if (handleUnauthorizedError(error, navigate)) return
+        setLoadError(error.message || 'Unable to load patient details.')
       })
       .finally(() => {
         if (!cancelled) {
@@ -57,7 +61,7 @@ export default function PatientFormPage() {
     return () => {
       cancelled = true
     }
-  }, [id, isEditMode])
+  }, [id, isEditMode, navigate])
 
   function confirmNavigationIfDirty(event) {
     if (!isFormDirty) return true
@@ -77,7 +81,14 @@ export default function PatientFormPage() {
 
     try {
       const saved = isEditMode
-        ? await updatePatient(id, payload)
+        ? await updatePatient(id, {
+            ...payload,
+            // Preserve the loaded patient's own language and saved consent on edit.
+            preferredLanguage: initialValues?.preferredLanguage,
+            messagingConsent:
+              Boolean(initialValues?.messagingConsent) ||
+              Boolean(payload.messagingConsent),
+          })
         : await createPatient(payload)
 
       setIsFormDirty(false)
@@ -93,7 +104,13 @@ export default function PatientFormPage() {
         })
       }, 450)
     } catch (error) {
-      setServerError(error.message || 'Unable to save patient profile.')
+      if (handleUnauthorizedError(error, navigate)) return
+      const firstFieldError = error.fieldErrors
+        ? Object.values(error.fieldErrors)[0]
+        : ''
+      setServerError(
+        firstFieldError || error.message || 'Unable to save patient profile.',
+      )
     } finally {
       setIsSubmitting(false)
     }

@@ -3,27 +3,137 @@ import { getAuthSession } from '../utils/authApi'
 /**
  * Patient profile API layer.
  *
- * Field names are aligned with public.patients in supabase/migrations/schema.sql:
+ * Wired to backend /api/patients endpoints.
+ * Response shape matches formatPatientRow() in backend/src/utils/clinic.js:
  * - id, userId, clinicId, fullName, phone, dateOfBirth, gender,
- *   preferredLanguage, messagingConsent, createdAt
- * Plus optional clinical intake fields:
- * - conditions, otherCondition, allergies, currentMedicines, bloodGroup
+ *   preferredLanguage, messagingConsent, conditions, otherCondition,
+ *   allergies, currentMedicines, bloodGroup, createdAt
  *
- * TODO: replace with real API endpoints (/api/patients) once backend routes exist.
- * Note: Stored strictly in memory (never in localStorage) and never logged to console.
+ * Never log patient or health data to the console and never store it in localStorage.
  */
 
-let inMemoryPatients = []
-let nextMockId = 1
+const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
 
-function simulateNetworkDelay(ms = 220) {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms)
-  })
+async function request(path, options = {}) {
+  const session = getAuthSession()
+  if (!session?.token) {
+    const error = new Error('Authorization token is required.')
+    error.status = 401
+    error.fieldErrors = {}
+    throw error
+  }
+
+  const { headers = {}, ...rest } = options
+  let response
+
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session.token}`,
+        ...headers,
+      },
+      ...rest,
+    })
+  } catch {
+    const error = new Error(
+      'Cannot reach the LineUp server. Make sure the backend is running.',
+    )
+    error.status = 0
+    error.fieldErrors = {}
+    throw error
+  }
+
+  let data = null
+  try {
+    data = await response.json()
+  } catch {
+    data = null
+  }
+
+  if (!response.ok) {
+    const error = new Error(data?.message || 'Request failed.')
+    error.status = response.status
+    error.fieldErrors = data?.errors || {}
+    throw error
+  }
+
+  return data
 }
 
-function getCurrentOwnerId() {
-  return getAuthSession()?.user?.id || 'anonymous'
+function fromPatientResponse(row) {
+  if (!row) return null
+  return {
+    id: row.id,
+    userId: row.userId ?? null,
+    clinicId: row.clinicId ?? null,
+    fullName: row.fullName || '',
+    phone: row.phone || '',
+    dateOfBirth: row.dateOfBirth || '',
+    gender: row.gender || '',
+    preferredLanguage: row.preferredLanguage || 'en',
+    messagingConsent: Boolean(row.messagingConsent),
+    conditions: Array.isArray(row.conditions) ? [...row.conditions] : [],
+    otherCondition: row.otherCondition || '',
+    allergies: row.allergies || '',
+    currentMedicines: row.currentMedicines || '',
+    bloodGroup: row.bloodGroup || '',
+    createdAt: row.createdAt || '',
+  }
+}
+
+function toPatientPayload(payload = {}, { isUpdate = false } = {}) {
+  const body = {
+    fullName: typeof payload.fullName === 'string' ? payload.fullName.trim() : '',
+    dateOfBirth:
+      typeof payload.dateOfBirth === 'string' ? payload.dateOfBirth.trim() : '',
+    gender:
+      typeof payload.gender === 'string' ? payload.gender.trim().toLowerCase() : '',
+    messagingConsent: Boolean(payload.messagingConsent),
+    conditions: Array.isArray(payload.conditions) ? [...payload.conditions] : [],
+    otherCondition:
+      typeof payload.otherCondition === 'string'
+        ? payload.otherCondition.trim()
+        : '',
+    allergies:
+      typeof payload.allergies === 'string' ? payload.allergies.trim() : '',
+    currentMedicines:
+      typeof payload.currentMedicines === 'string'
+        ? payload.currentMedicines.trim()
+        : '',
+    bloodGroup:
+      typeof payload.bloodGroup === 'string' ? payload.bloodGroup.trim() : '',
+  }
+
+  if (typeof payload.phone === 'string' && payload.phone.trim() !== '') {
+    body.phone = payload.phone.trim()
+  }
+
+  if (isUpdate) {
+    // On edit (PUT), always send the loaded patient's own preferredLanguage, never the account's.
+    if (
+      typeof payload.preferredLanguage === 'string' &&
+      payload.preferredLanguage.trim() !== ''
+    ) {
+      body.preferredLanguage = payload.preferredLanguage.trim().toLowerCase()
+    }
+  } else {
+    // On create (POST), fall back to the authenticated account's preferredLanguage.
+    const accountLanguage = getAuthSession()?.user?.preferredLanguage
+    body.preferredLanguage = (
+      payload.preferredLanguage ||
+      accountLanguage ||
+      'en'
+    )
+      .trim()
+      .toLowerCase()
+
+    if (typeof payload.clinicId === 'string' && payload.clinicId.trim() !== '') {
+      body.clinicId = payload.clinicId.trim()
+    }
+  }
+
+  return body
 }
 
 function parseDobParts(dateOfBirth) {
@@ -116,95 +226,42 @@ export function getInitials(fullName = '') {
 }
 
 export async function getPatients() {
-  // TODO: replace with real API: return request('/api/patients', { headers: authHeaders() })
-  await simulateNetworkDelay(180)
-  const ownerId = getCurrentOwnerId()
-  return inMemoryPatients
-    .filter((patient) => patient.ownerId === ownerId)
-    .map((patient) => ({ ...patient, conditions: [...(patient.conditions || [])] }))
+  const data = await request('/api/patients', { method: 'GET' })
+  return Array.isArray(data) ? data.map(fromPatientResponse) : []
 }
 
 export async function createPatient(payload) {
-  // TODO: replace with real API: return request('/api/patients', { method: 'POST', body: JSON.stringify(payload) })
-  await simulateNetworkDelay(260)
-  const session = getAuthSession()
-  const ownerId = getCurrentOwnerId()
-
-  const record = {
-    id: `patient-${nextMockId++}`,
-    ownerId,
-    userId: session?.user?.id || null,
-    clinicId: session?.patient?.clinicId || null,
-    fullName: payload.fullName.trim(),
-    phone: payload.phone || session?.user?.phone || '',
-    dateOfBirth: payload.dateOfBirth,
-    gender: payload.gender,
-    preferredLanguage: session?.user?.preferredLanguage || 'en',
-    messagingConsent: Boolean(payload.messagingConsent),
-    conditions: Array.isArray(payload.conditions) ? [...payload.conditions] : [],
-    otherCondition: (payload.otherCondition || '').trim(),
-    allergies: (payload.allergies || '').trim(),
-    currentMedicines: (payload.currentMedicines || '').trim(),
-    bloodGroup: payload.bloodGroup || '',
-    createdAt: new Date().toISOString(),
-  }
-
-  inMemoryPatients = [...inMemoryPatients, record]
-  return { ...record, conditions: [...record.conditions] }
+  const body = toPatientPayload(payload, { isUpdate: false })
+  const data = await request('/api/patients', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+  return fromPatientResponse(data)
 }
 
 export async function updatePatient(id, payload) {
-  // TODO: replace with real API: return request(`/api/patients/${id}`, { method: 'PUT', body: JSON.stringify(payload) })
-  await simulateNetworkDelay(260)
-  const ownerId = getCurrentOwnerId()
-  const existingIndex = inMemoryPatients.findIndex(
-    (patient) => patient.id === id && patient.ownerId === ownerId,
-  )
-
-  if (existingIndex === -1) {
-    const error = new Error('Patient profile not found.')
-    error.status = 404
-    throw error
-  }
-
-  const existing = inMemoryPatients[existingIndex]
-  const updated = {
-    ...existing,
-    fullName: payload.fullName.trim(),
-    dateOfBirth: payload.dateOfBirth,
-    gender: payload.gender,
-    messagingConsent: Boolean(payload.messagingConsent),
-    conditions: Array.isArray(payload.conditions) ? [...payload.conditions] : [],
-    otherCondition: (payload.otherCondition || '').trim(),
-    allergies: (payload.allergies || '').trim(),
-    currentMedicines: (payload.currentMedicines || '').trim(),
-    bloodGroup: payload.bloodGroup || '',
-  }
-
-  inMemoryPatients = inMemoryPatients.map((patient, idx) =>
-    idx === existingIndex ? updated : patient,
-  )
-
-  return { ...updated, conditions: [...updated.conditions] }
+  const body = toPatientPayload(payload, { isUpdate: true })
+  const data = await request(`/api/patients/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify(body),
+  })
+  return fromPatientResponse(data)
 }
 
 export async function deletePatient(id) {
-  // TODO: replace with real API: return request(`/api/patients/${id}`, { method: 'DELETE' })
-  await simulateNetworkDelay(220)
-  const ownerId = getCurrentOwnerId()
-  const exists = inMemoryPatients.some(
-    (patient) => patient.id === id && patient.ownerId === ownerId,
-  )
-
-  if (!exists) {
-    const error = new Error('Patient profile not found.')
-    error.status = 404
+  try {
+    return await request(`/api/patients/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    })
+  } catch (error) {
+    if (error.status === 409) {
+      const conflictError = new Error(
+        "This patient has appointments and can't be deleted.",
+      )
+      conflictError.status = 409
+      conflictError.fieldErrors = error.fieldErrors || {}
+      throw conflictError
+    }
     throw error
   }
-
-  inMemoryPatients = inMemoryPatients.filter(
-    (patient) => !(patient.id === id && patient.ownerId === ownerId),
-  )
-
-  return { deleted: true, id }
 }

@@ -5,6 +5,7 @@ import {
   clearAuthSession,
   getAuthSession,
   getMeRequest,
+  handleUnauthorizedError,
   saveAuthSession,
 } from '../utils/authApi'
 
@@ -108,10 +109,7 @@ export default function MyTokenPage() {
       })
       .catch((error) => {
         if (cancelled) return
-        if (error.status === 401) {
-          clearAuthSession()
-          navigate('/login', { replace: true })
-        }
+        handleUnauthorizedError(error, navigate)
       })
 
     return () => {

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { calculateAge, getInitials, getPatients } from '../api/patients'
 import '../styles/patients.css'
+import { handleUnauthorizedError } from '../utils/authApi'
 
 /**
  * Reusable selectable patient cards list for booking flows.
@@ -12,6 +13,7 @@ export default function PatientPicker({
   selectedPatientId = '',
   onSelect,
 }) {
+  const navigate = useNavigate()
   const [loadedPatients, setLoadedPatients] = useState([])
   const [isLoading, setIsLoading] = useState(!controlledPatients)
   const [error, setError] = useState('')
@@ -33,9 +35,9 @@ export default function PatientPicker({
         }
       })
       .catch((err) => {
-        if (!cancelled) {
-          setError(err.message || 'Could not load patients.')
-        }
+        if (cancelled) return
+        if (handleUnauthorizedError(err, navigate)) return
+        setError(err.message || 'Could not load patients.')
       })
       .finally(() => {
         if (!cancelled) {
@@ -46,7 +48,7 @@ export default function PatientPicker({
     return () => {
       cancelled = true
     }
-  }, [controlledPatients])
+  }, [controlledPatients, navigate])
 
   const patients = controlledPatients || loadedPatients
 

@@ -512,6 +512,22 @@
   box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.14);
 }
 
+.clinic-input:disabled {
+  background-color: var(--color-background);
+  color: rgba(22, 48, 46, 0.55);
+  cursor: not-allowed;
+}
+
+.clinic-coming-soon-note {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: rgba(22, 48, 46, 0.58);
+  background-color: var(--color-background);
+  border: 1px solid rgba(22, 48, 46, 0.12);
+  border-radius: 9999px;
+  padding: 0.15rem 0.55rem;
+}
+
 .clinic-field-error {
   font-size: 0.75rem;
   font-weight: 600;
@@ -564,6 +580,11 @@
 
 .clinic-switch.is-on {
   background-color: var(--color-primary);
+}
+
+.clinic-switch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .clinic-switch-thumb {
@@ -900,7 +921,312 @@
   border-bottom: none;
 }
 
+/* Redesigned top info strip */
+.clinic-strip-meta {
+  margin-top: 0.9rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.625rem 1.25rem;
+  padding: 0.65rem 0.9rem;
+  border-radius: 0.75rem;
+  background-color: rgba(255, 255, 255, 0.12);
+}
+
+.clinic-strip-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.clinic-strip-label {
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.clinic-strip-value {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.clinic-strip-break .clinic-strip-value {
+  color: #fef3c7;
+}
+
+.clinic-header .clinic-section-tabs {
+  margin-top: 0.9rem;
+}
+
+.clinic-hide-mobile {
+  display: none;
+}
+
+/* Compact button & danger button variants */
+.clinic-btn-sm {
+  padding: 0.42rem 0.75rem;
+  font-size: 0.8rem;
+  border-radius: 0.6rem;
+}
+
+.clinic-btn-danger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border: none;
+  border-radius: 0.6rem;
+  background-color: var(--color-danger);
+  padding: 0.42rem 0.75rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.clinic-btn-danger:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Right-rail summary counts */
+.clinic-stats-grid {
+  margin-top: 0.875rem;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.clinic-stat-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 0.65rem 0.4rem;
+  border-radius: 0.75rem;
+  background-color: var(--color-background);
+  border: 1px solid rgba(22, 48, 46, 0.08);
+}
+
+.clinic-stat-value {
+  font-size: 1.375rem;
+  line-height: 1.1;
+  font-weight: 800;
+  color: var(--color-primary);
+}
+
+.clinic-stat-label {
+  margin-top: 0.2rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: rgba(22, 48, 46, 0.68);
+}
+
+/* Alert banners inside cards */
+.clinic-alert-banner {
+  margin-top: 0.875rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: 0.65rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.clinic-alert-banner.is-error {
+  background-color: rgba(185, 28, 28, 0.08);
+  border: 1px solid rgba(185, 28, 28, 0.25);
+  color: var(--color-danger);
+}
+
+.clinic-alert-banner.is-success {
+  background-color: rgba(15, 118, 110, 0.09);
+  border: 1px solid rgba(15, 118, 110, 0.24);
+  color: var(--color-primary);
+}
+
+.clinic-inline-error-box {
+  margin-top: 0.875rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 0.75rem;
+  background-color: rgba(185, 28, 28, 0.06);
+  border: 1px solid rgba(185, 28, 28, 0.2);
+}
+
+/* Real Slots Management UI */
+.slot-inline-save {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.slot-form-error {
+  grid-column: 1 / -1;
+}
+
+.slots-day-strip {
+  margin-top: 0.95rem;
+  display: flex;
+  gap: 0.45rem;
+  overflow-x: auto;
+  padding-bottom: 0.25rem;
+}
+
+.slots-day-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  flex-shrink: 0;
+  gap: 0.1rem;
+  padding: 0.5rem 0.8rem;
+  border-radius: 0.7rem;
+  border: 1px solid rgba(22, 48, 46, 0.14);
+  background-color: #ffffff;
+  color: var(--color-ink);
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.slots-day-chip:hover {
+  background-color: var(--color-background);
+}
+
+.slots-day-chip.is-active {
+  border-color: var(--color-primary);
+  background-color: rgba(15, 118, 110, 0.08);
+  color: var(--color-primary);
+}
+
+.slots-day-chip-label {
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.slots-day-chip-count {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: rgba(22, 48, 46, 0.62);
+}
+
+.slots-day-chip.is-active .slots-day-chip-count {
+  color: var(--color-primary);
+}
+
+.slots-manage-list {
+  margin-top: 1rem;
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+
+.slot-manage-card {
+  border-radius: 0.8rem;
+  border: 1px solid rgba(22, 48, 46, 0.1);
+  background-color: var(--color-background);
+  padding: 0.8rem 0.95rem;
+}
+
+.slot-manage-card.is-cancelled {
+  opacity: 0.6;
+}
+
+.slot-manage-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.slot-manage-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.slot-manage-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.slot-manage-time {
+  font-size: 0.9375rem;
+  font-weight: 800;
+  color: var(--color-ink);
+}
+
+.slot-manage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.slot-manage-subpanel {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px dashed rgba(22, 48, 46, 0.16);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.slot-manage-subpanel.is-warning {
+  background-color: #fffbeb;
+  border: 1px solid rgba(180, 83, 9, 0.28);
+  border-radius: 0.65rem;
+  padding: 0.65rem 0.8rem;
+}
+
+.slot-confirm-text {
+  font-size: 0.8125rem;
+  color: var(--color-warning);
+}
+
+.slot-edit-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.slot-edit-form {
+  row-gap: 0.45rem;
+}
+
+.slot-edit-error {
+  flex-basis: 100%;
+}
+
+.slot-cap-input {
+  width: 5.5rem;
+  padding: 0.4rem 0.6rem;
+}
+
+.clinic-table-head {
+  flex-wrap: wrap;
+}
+
 @media (min-width: 768px) {
+  .clinic-hide-mobile {
+    display: inline;
+  }
+
+  .clinic-strip-meta {
+    gap: 0.75rem 2rem;
+  }
+
   .clinic-header {
     padding: 1.5rem 2rem 4.75rem;
   }

@@ -94,3 +94,14 @@ export function clearAuthSession() {
   localStorage.removeItem(AUTH_TOKEN_KEY)
   localStorage.removeItem(AUTH_SESSION_KEY)
 }
+
+export function handleUnauthorizedError(error, navigate) {
+  if (error?.status === 401) {
+    clearAuthSession()
+    if (typeof navigate === 'function') {
+      navigate('/login', { replace: true })
+    }
+    return true
+  }
+  return false
+}

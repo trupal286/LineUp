@@ -1,376 +1,627 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
-  INITIAL_BOOKING_SLOTS,
-  SLOT_DAYS,
-  SLOT_TIME_ROWS,
-} from '../data/mockClinicData'
+  createClinicSlot,
+  formatDayChipLabel,
+  formatSlotTimeLabel,
+  updateClinicSlot,
+} from '../api/clinic'
+import { handleUnauthorizedError } from '../utils/authApi'
 
 const STATUS_LABELS = {
   open: 'Open',
   in_progress: 'In progress',
   full: 'Full',
   closed: 'Closed',
+  cancelled: 'Cancelled',
+}
+
+function getSlotPillClass(status) {
+  if (status === 'open' || status === 'in_progress') {
+    return 'clinic-pill clinic-pill-teal'
+  }
+  if (status === 'full') return 'clinic-pill clinic-pill-amber'
+  if (status === 'cancelled') return 'clinic-pill clinic-pill-danger'
+  return 'clinic-pill clinic-pill-muted'
 }
 
 /**
- * Interactive weekly/daily booking slots schedule inspired by laptop clinic calendars.
+ * Live slot management tab wired to:
+ * - GET /api/clinic/slots (today, tomorrow, day after tomorrow via props)
+ * - POST /api/clinic/slots
+ * - PATCH /api/clinic/slots/:id
+ *
+ * TODO: needs backend field — staff_name / doctor_name per slot on GET /api/clinic/slots
+ * TODO: needs backend field — slot_label joined from slot_templates on GET /api/clinic/slots
  */
-export default function ClinicBookingSlots() {
-  const [slots, setSlots] = useState(INITIAL_BOOKING_SLOTS)
-  const [viewMode, setViewMode] = useState('week')
-  const [statusFilter, setStatusFilter] = useState('all')
-  const [selectedDayIndex, setSelectedDayIndex] = useState(0)
-  const [selectedSlotId, setSelectedSlotId] = useState('slot-mon-1030')
+export default function ClinicBookingSlots({
+  slots = [],
+  isLoading = false,
+  loadError = '',
+  onRetry,
+  onRefreshSlots,
+  todayIso,
+  dayDates = [],
+}) {
+  const navigate = useNavigate()
+  const endDateIso = dayDates[dayDates.length - 1] || todayIso
+  const [selectedDate, setSelectedDate] = useState(todayIso || dayDates[0] || '')
+
   const [showAddForm, setShowAddForm] = useState(false)
   const [newSlot, setNewSlot] = useState({
-    dayKey: 'mon',
-    timeId: '14:00',
-    doctor: 'Dr. Ananya Mehta',
-    capacity: '8',
+    slot_date: todayIso || dayDates[0] || '',
+    start_time: '10:00',
+    end_time: '10:30',
+    max_patients: '8',
   })
+  const [addError, setAddError] = useState('')
+  const [isCreating, setIsCreating] = useState(false)
 
-  const visibleDays =
-    viewMode === 'day' ? [SLOT_DAYS[selectedDayIndex]] : SLOT_DAYS
+  const [editingSlotId, setEditingSlotId] = useState('')
+  const [editCapacity, setEditCapacity] = useState('')
+  const [editError, setEditError] = useState('')
+  const [savedSlotId, setSavedSlotId] = useState('')
 
-  const selectedSlot = slots.find((slot) => slot.id === selectedSlotId) || null
+  const [savingSlotId, setSavingSlotId] = useState('')
+  const [confirmCloseSlotId, setConfirmCloseSlotId] = useState('')
+  const [actionError, setActionError] = useState('')
+  const [actionSuccess, setActionSuccess] = useState('')
 
-  function findSlot(dayKey, timeId) {
-    return slots.find(
-      (slot) =>
-        slot.dayKey === dayKey &&
-        slot.timeId === timeId &&
-        (statusFilter === 'all' || slot.status === statusFilter),
-    )
-  }
+  useEffect(() => {
+    if (!savedSlotId) return undefined
+    const timer = setTimeout(() => setSavedSlotId(''), 2500)
+    return () => clearTimeout(timer)
+  }, [savedSlotId])
 
-  function handlePrev() {
-    if (viewMode === 'day') {
-      setSelectedDayIndex((prev) =>
-        prev === 0 ? SLOT_DAYS.length - 1 : prev - 1,
-      )
-      return
+  useEffect(() => {
+    if (!actionSuccess) return undefined
+    const timer = setTimeout(() => setActionSuccess(''), 2500)
+    return () => clearTimeout(timer)
+  }, [actionSuccess])
+
+  const activeDate = dayDates.includes(selectedDate)
+    ? selectedDate
+    : dayDates[0] || todayIso
+
+  const slotsForDay = useMemo(
+    () =>
+      slots
+        .filter((slot) => slot.slot_date === activeDate)
+        .sort((a, b) => a.start_time.localeCompare(b.start_time)),
+    [slots, activeDate],
+  )
+
+  const countsByDate = useMemo(() => {
+    const map = {}
+    for (const date of dayDates) {
+      map[date] = 0
     }
-    setSelectedDayIndex((prev) => Math.max(0, prev - 1))
-  }
-
-  function handleNext() {
-    if (viewMode === 'day') {
-      setSelectedDayIndex((prev) => (prev + 1) % SLOT_DAYS.length)
-      return
+    for (const slot of slots) {
+      if (slot.status !== 'cancelled' && map[slot.slot_date] !== undefined) {
+        map[slot.slot_date] += 1
+      }
     }
-    setSelectedDayIndex((prev) => Math.min(SLOT_DAYS.length - 1, prev + 1))
+    return map
+  }, [slots, dayDates])
+
+  function clearFeedback() {
+    setActionError('')
+    setActionSuccess('')
   }
 
-  function handleToggleSlotStatus(slotId) {
-    setSlots((prev) =>
-      prev.map((slot) => {
-        if (slot.id !== slotId) return slot
-        if (slot.status === 'closed') {
-          return {
-            ...slot,
-            status: slot.booked >= slot.capacity ? 'full' : 'open',
-          }
-        }
-        return { ...slot, status: 'closed' }
-      }),
-    )
+  function handleSelectDay(date) {
+    setSelectedDate(date)
+    setNewSlot((prev) => ({ ...prev, slot_date: date }))
+    setEditingSlotId('')
+    setEditError('')
+    setConfirmCloseSlotId('')
+    clearFeedback()
   }
 
-  function handleBookOneToken(slotId) {
-    setSlots((prev) =>
-      prev.map((slot) => {
-        if (slot.id !== slotId || slot.status === 'closed') return slot
-        if (slot.booked >= slot.capacity) return slot
-        const nextBooked = slot.booked + 1
-        return {
-          ...slot,
-          booked: nextBooked,
-          status:
-            slot.status === 'in_progress'
-              ? 'in_progress'
-              : nextBooked >= slot.capacity
-                ? 'full'
-                : 'open',
-        }
-      }),
-    )
-  }
-
-  function handleAddSlot(event) {
-    event.preventDefault()
-    const capacity = Math.max(1, Number.parseInt(newSlot.capacity, 10) || 8)
-    const id = `slot-${newSlot.dayKey}-${newSlot.timeId}-${Date.now()}`
-    const timeMeta = SLOT_TIME_ROWS.find((row) => row.id === newSlot.timeId)
-
-    const created = {
-      id,
-      dayKey: newSlot.dayKey,
-      timeId: newSlot.timeId,
-      slotLabel: timeMeta ? `${timeMeta.label} Slot` : 'Clinic Slot',
-      doctor: newSlot.doctor.trim() || 'Dr. Ananya Mehta',
-      booked: 0,
-      capacity,
-      status: 'open',
-      mode: 'In-clinic',
-    }
-
-    setSlots((prev) => {
-      const withoutDuplicate = prev.filter(
-        (s) => !(s.dayKey === created.dayKey && s.timeId === created.timeId),
-      )
-      return [...withoutDuplicate, created]
+  function handleToggleAddForm() {
+    setShowAddForm((prev) => {
+      const next = !prev
+      if (next) {
+        setNewSlot((curr) => ({ ...curr, slot_date: activeDate }))
+      }
+      return next
     })
-    setSelectedSlotId(id)
-    setShowAddForm(false)
+    setAddError('')
+    clearFeedback()
+  }
+
+  async function handleAddSlotSubmit(event) {
+    event.preventDefault()
+    setAddError('')
+    clearFeedback()
+
+    const capacity = Number.parseInt(newSlot.max_patients, 10)
+    if (!newSlot.slot_date) {
+      setAddError('Please select a date for the slot.')
+      return
+    }
+    if (
+      (todayIso && newSlot.slot_date < todayIso) ||
+      (endDateIso && newSlot.slot_date > endDateIso)
+    ) {
+      setAddError('Select one of the next 3 days (today through day after tomorrow).')
+      return
+    }
+    if (!newSlot.start_time || !newSlot.end_time) {
+      setAddError('Start time and end time are required.')
+      return
+    }
+    if (newSlot.end_time <= newSlot.start_time) {
+      setAddError('End time must be after start time.')
+      return
+    }
+    if (!Number.isInteger(capacity) || capacity <= 0) {
+      setAddError('Capacity must be a positive whole number.')
+      return
+    }
+
+    setIsCreating(true)
+    try {
+      await createClinicSlot({
+        slot_date: newSlot.slot_date,
+        start_time: newSlot.start_time,
+        end_time: newSlot.end_time,
+        max_patients: capacity,
+      })
+
+      setSelectedDate(newSlot.slot_date)
+      setShowAddForm(false)
+      setActionSuccess('Slot added.')
+      await onRefreshSlots?.()
+    } catch (error) {
+      if (handleUnauthorizedError(error, navigate)) return
+      setAddError(error.message || 'Unable to add slot.')
+    } finally {
+      setIsCreating(false)
+    }
+  }
+
+  function handleStartEdit(slot) {
+    clearFeedback()
+    setSavedSlotId('')
+    setConfirmCloseSlotId('')
+    setEditError('')
+    setEditingSlotId(slot.id)
+    setEditCapacity(String(slot.max_patients))
+  }
+
+  function handleCancelEdit(slot) {
+    setEditCapacity(String(slot.max_patients))
+    setEditError('')
+    setEditingSlotId('')
+  }
+
+  async function handleSaveCapacitySubmit(event, slot) {
+    event.preventDefault()
+    setEditError('')
+    clearFeedback()
+
+    const trimmed = String(editCapacity).trim()
+    if (!/^\d+$/.test(trimmed)) {
+      setEditError('Capacity must be a positive whole number.')
+      return
+    }
+
+    const nextMax = Number.parseInt(trimmed, 10)
+    if (!Number.isInteger(nextMax) || nextMax <= 0) {
+      setEditError('Capacity must be a positive whole number.')
+      return
+    }
+
+    if (nextMax < slot.booked_count) {
+      setEditError(
+        `Capacity cannot be below current bookings (${slot.booked_count}).`,
+      )
+      return
+    }
+
+    setSavingSlotId(slot.id)
+    try {
+      await updateClinicSlot(slot.id, { max_patients: nextMax })
+      setEditingSlotId('')
+      setEditError('')
+      setSavedSlotId(slot.id)
+      await onRefreshSlots?.()
+    } catch (error) {
+      if (handleUnauthorizedError(error, navigate)) return
+      setEditError(error.message || 'Unable to update slot capacity.')
+    } finally {
+      setSavingSlotId('')
+    }
+  }
+
+  function handleEditKeyDown(event, slot) {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      handleCancelEdit(slot)
+    }
+  }
+
+  async function applyStatusChange(slot, nextStatus, successText) {
+    clearFeedback()
+    setSavingSlotId(slot.id)
+    try {
+      await updateClinicSlot(slot.id, { status: nextStatus })
+      setConfirmCloseSlotId('')
+      setActionSuccess(successText)
+      await onRefreshSlots?.()
+    } catch (error) {
+      if (handleUnauthorizedError(error, navigate)) return
+      setActionError(error.message || 'Unable to update slot status.')
+    } finally {
+      setSavingSlotId('')
+    }
+  }
+
+  function handleToggleStatusClick(slot) {
+    clearFeedback()
+    setEditingSlotId('')
+    setEditError('')
+
+    if (slot.status === 'closed') {
+      const totalCapacity = slot.max_patients + slot.overflow_count
+      const nextStatus = slot.booked_count >= totalCapacity ? 'full' : 'open'
+      applyStatusChange(slot, nextStatus, 'Slot reopened.')
+      return
+    }
+
+    if (slot.booked_count > 0) {
+      setConfirmCloseSlotId(slot.id)
+      return
+    }
+
+    applyStatusChange(slot, 'closed', 'Slot closed.')
   }
 
   return (
-    <section aria-label="Booking slots calendar" className="clinic-card">
+    <section aria-label="Manage booking slots" className="clinic-card">
       <div className="clinic-card-head">
         <div>
           <p className="clinic-eyebrow">Booking Slots</p>
-          <p className="clinic-meta-text">
-            Manage slot-wise capacity & online bookings across the week
+          <p className="clinic-meta-text" style={{ marginTop: '0.2rem' }}>
+            Manage slots for today and the next 2 days
           </p>
         </div>
 
         <button
           type="button"
           className="clinic-btn-primary"
-          onClick={() => setShowAddForm((prev) => !prev)}
+          onClick={handleToggleAddForm}
         >
-          {showAddForm ? 'Close' : '+ Add Slot'}
+          {showAddForm ? 'Cancel' : '+ Add slot'}
         </button>
       </div>
 
       {showAddForm && (
-        <form className="slot-add-form" onSubmit={handleAddSlot}>
+        <form
+          className="slot-add-form"
+          onSubmit={handleAddSlotSubmit}
+          noValidate
+        >
           <div className="clinic-field">
-            <label htmlFor="slot-day" className="clinic-label">
-              Day
-            </label>
-            <select
-              id="slot-day"
-              className="clinic-input"
-              value={newSlot.dayKey}
-              onChange={(e) =>
-                setNewSlot((prev) => ({ ...prev, dayKey: e.target.value }))
-              }
-            >
-              {SLOT_DAYS.map((day) => (
-                <option key={day.key} value={day.key}>
-                  {day.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="clinic-field">
-            <label htmlFor="slot-time" className="clinic-label">
-              Time window
-            </label>
-            <select
-              id="slot-time"
-              className="clinic-input"
-              value={newSlot.timeId}
-              onChange={(e) =>
-                setNewSlot((prev) => ({ ...prev, timeId: e.target.value }))
-              }
-            >
-              {SLOT_TIME_ROWS.map((row) => (
-                <option key={row.id} value={row.id}>
-                  {row.range}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="clinic-field">
-            <label htmlFor="slot-doctor" className="clinic-label">
-              Doctor
+            <label htmlFor="slot-date" className="clinic-label">
+              Date
             </label>
             <input
-              id="slot-doctor"
-              type="text"
+              id="slot-date"
+              type="date"
+              min={todayIso}
+              max={endDateIso}
               className="clinic-input"
-              value={newSlot.doctor}
+              value={newSlot.slot_date}
               onChange={(e) =>
-                setNewSlot((prev) => ({ ...prev, doctor: e.target.value }))
+                setNewSlot((prev) => ({ ...prev, slot_date: e.target.value }))
               }
             />
           </div>
 
           <div className="clinic-field">
-            <label htmlFor="slot-capacity" className="clinic-label">
-              Max tokens
+            <label htmlFor="slot-start-time" className="clinic-label">
+              Start time
             </label>
-            <div style={{ display: 'flex', gap: '0.5rem' }}>
+            <input
+              id="slot-start-time"
+              type="time"
+              className="clinic-input"
+              value={newSlot.start_time}
+              onChange={(e) =>
+                setNewSlot((prev) => ({ ...prev, start_time: e.target.value }))
+              }
+            />
+          </div>
+
+          <div className="clinic-field">
+            <label htmlFor="slot-end-time" className="clinic-label">
+              End time
+            </label>
+            <input
+              id="slot-end-time"
+              type="time"
+              className="clinic-input"
+              value={newSlot.end_time}
+              onChange={(e) =>
+                setNewSlot((prev) => ({ ...prev, end_time: e.target.value }))
+              }
+            />
+          </div>
+
+          <div className="clinic-field">
+            <label htmlFor="slot-max-patients" className="clinic-label">
+              Capacity (max patients)
+            </label>
+            <div className="slot-inline-save">
               <input
-                id="slot-capacity"
+                id="slot-max-patients"
                 type="number"
                 min="1"
-                max="30"
                 className="clinic-input"
-                value={newSlot.capacity}
+                value={newSlot.max_patients}
                 onChange={(e) =>
-                  setNewSlot((prev) => ({ ...prev, capacity: e.target.value }))
+                  setNewSlot((prev) => ({
+                    ...prev,
+                    max_patients: e.target.value,
+                  }))
                 }
               />
-              <button type="submit" className="clinic-btn-primary">
-                Save
+              <button
+                type="submit"
+                className="clinic-btn-primary"
+                disabled={isCreating}
+              >
+                {isCreating ? 'Saving...' : 'Save'}
               </button>
             </div>
           </div>
+
+          {addError && (
+            <p className="clinic-field-error slot-form-error" role="alert">
+              {addError}
+            </p>
+          )}
         </form>
       )}
 
-      <div className="slots-toolbar">
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
-          <div className="slots-pill-group" role="group" aria-label="Calendar view">
+      {/* 3-day selector tabs: Today, Tomorrow, Day after tomorrow */}
+      <div
+        className="slots-day-strip"
+        role="tablist"
+        aria-label="Choose slot date"
+      >
+        {dayDates.map((date) => {
+          const isActive = date === activeDate
+          return (
             <button
+              key={date}
               type="button"
-              className={`slots-pill-btn${viewMode === 'day' ? ' is-active' : ''}`}
-              onClick={() => setViewMode('day')}
+              role="tab"
+              aria-selected={isActive}
+              className={`slots-day-chip${isActive ? ' is-active' : ''}`}
+              onClick={() => handleSelectDay(date)}
             >
-              Day
+              <span className="slots-day-chip-label">
+                {formatDayChipLabel(date, todayIso)}
+              </span>
+              <span className="slots-day-chip-count">
+                {countsByDate[date] ?? 0} slots
+              </span>
             </button>
-            <button
-              type="button"
-              className={`slots-pill-btn${viewMode === 'week' ? ' is-active' : ''}`}
-              onClick={() => setViewMode('week')}
-            >
-              Week
-            </button>
-          </div>
-
-          <div className="slots-pill-group" role="group" aria-label="Slot status filter">
-            {['all', 'open', 'full', 'closed'].map((filterKey) => (
-              <button
-                key={filterKey}
-                type="button"
-                className={`slots-pill-btn${
-                  statusFilter === filterKey ? ' is-active' : ''
-                }`}
-                onClick={() => setStatusFilter(filterKey)}
-              >
-                {filterKey === 'all' ? 'All' : STATUS_LABELS[filterKey]}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="slots-date-nav">
-          <button type="button" className="slots-nav-btn" onClick={handlePrev}>
-            &lt; Prev
-          </button>
-          <span className="slots-date-range">
-            {viewMode === 'day'
-              ? SLOT_DAYS[selectedDayIndex].label
-              : 'Dec 15 - 20, 2026'}
-          </span>
-          <button type="button" className="slots-nav-btn" onClick={handleNext}>
-            Next &gt;
-          </button>
-        </div>
+          )
+        })}
       </div>
 
-      <div className="slots-calendar-wrap">
-        <div
-          className="slots-calendar-grid"
-          style={{
-            gridTemplateColumns: `6.25rem repeat(${visibleDays.length}, minmax(0, 1fr))`,
-            minWidth: viewMode === 'day' ? '22rem' : '52rem',
-          }}
-        >
-          <div className="slots-grid-header-cell">Slot Time</div>
-          {visibleDays.map((day) => (
-            <div key={day.key} className="slots-grid-header-cell">
-              {day.label}
-            </div>
-          ))}
+      {actionError && (
+        <p className="clinic-alert-banner is-error" role="alert">
+          {actionError}
+        </p>
+      )}
 
-          {SLOT_TIME_ROWS.map((row, rowIndex) => {
-            const isLast = rowIndex === SLOT_TIME_ROWS.length - 1
+      {actionSuccess && (
+        <p
+          className="clinic-alert-banner is-success"
+          role="status"
+          aria-live="polite"
+        >
+          {actionSuccess}
+        </p>
+      )}
+
+      {isLoading ? (
+        <p className="clinic-empty-text" role="status">
+          Loading slots...
+        </p>
+      ) : loadError ? (
+        <div className="clinic-inline-error-box" role="alert">
+          <p className="clinic-field-error">{loadError}</p>
+          <button
+            type="button"
+            className="clinic-btn-outline"
+            onClick={() => onRetry?.()}
+          >
+            Retry
+          </button>
+        </div>
+      ) : slotsForDay.length === 0 ? (
+        <p className="clinic-empty-text">
+          No slots scheduled for {formatDayChipLabel(activeDate, todayIso)} (
+          {activeDate}).
+        </p>
+      ) : (
+        <ul className="slots-manage-list">
+          {slotsForDay.map((slot) => {
+            const totalCapacity = slot.max_patients + slot.overflow_count
+            const isEditing = editingSlotId === slot.id
+            const isConfirmingClose = confirmCloseSlotId === slot.id
+            const isBusy = savingSlotId === slot.id
+            const isSaved = savedSlotId === slot.id
+            const isCancelled = slot.status === 'cancelled'
+            const editErrorId = `edit-cap-error-${slot.id}`
+
             return (
-              <div
-                key={row.id}
-                className={isLast ? 'slots-grid-row-last' : undefined}
-                style={{ display: 'contents' }}
+              <li
+                key={slot.id}
+                className={`slot-manage-card${
+                  isCancelled ? ' is-cancelled' : ''
+                }`}
               >
-                <div className="slots-time-cell">
-                  <span className="slots-time-main">{row.label}</span>
-                  <span className="slots-time-sub">{row.range}</span>
+                <div className="slot-manage-main">
+                  <div className="slot-manage-info">
+                    <div className="slot-manage-title-row">
+                      <span className="slot-manage-time">
+                        {formatSlotTimeLabel(slot.start_time)} –{' '}
+                        {formatSlotTimeLabel(slot.end_time)}
+                      </span>
+                      <span className={getSlotPillClass(slot.status)}>
+                        {STATUS_LABELS[slot.status] || slot.status}
+                      </span>
+                      {isSaved && (
+                        <span
+                          className="clinic-pill clinic-pill-teal"
+                          role="status"
+                          aria-live="polite"
+                        >
+                          Saved
+                        </span>
+                      )}
+                    </div>
+                    <p className="clinic-item-sub">
+                      {slot.booked_count} / {totalCapacity} booked
+                      {slot.overflow_count > 0
+                        ? ` (max ${slot.max_patients} + ${slot.overflow_count} overflow)`
+                        : ''}
+                    </p>
+                  </div>
+
+                  {!isCancelled && !isEditing && !isConfirmingClose && (
+                    <div className="slot-manage-actions">
+                      <button
+                        type="button"
+                        className="clinic-btn-outline clinic-btn-sm"
+                        disabled={isBusy}
+                        onClick={() => handleStartEdit(slot)}
+                      >
+                        Edit capacity
+                      </button>
+                      <button
+                        type="button"
+                        className={
+                          slot.status === 'closed'
+                            ? 'clinic-btn-primary clinic-btn-sm'
+                            : 'clinic-btn-outline clinic-btn-sm'
+                        }
+                        disabled={isBusy}
+                        onClick={() => handleToggleStatusClick(slot)}
+                      >
+                        {isBusy
+                          ? 'Updating...'
+                          : slot.status === 'closed'
+                            ? 'Reopen slot'
+                            : 'Close slot'}
+                      </button>
+                    </div>
+                  )}
                 </div>
 
-                {visibleDays.map((day) => {
-                  const slot = findSlot(day.key, row.id)
-                  return (
-                    <div key={`${day.key}-${row.id}`} className="slots-cell">
-                      {slot ? (
-                        <button
-                          type="button"
-                          onClick={() => setSelectedSlotId(slot.id)}
-                          className={`slot-block is-${slot.status}${
-                            selectedSlotId === slot.id ? ' is-selected' : ''
-                          }`}
-                        >
-                          <div>
-                            <div className="slot-block-title">
-                              {slot.slotLabel}
-                            </div>
-                            <div className="slot-block-doc">{slot.doctor}</div>
-                          </div>
-                          <div className="slot-block-foot">
-                            <span>
-                              {slot.booked}/{slot.capacity} tokens
-                            </span>
-                            <span>{STATUS_LABELS[slot.status]}</span>
-                          </div>
-                        </button>
-                      ) : null}
+                {isEditing && (
+                  <form
+                    className="slot-manage-subpanel slot-edit-form"
+                    onSubmit={(event) => handleSaveCapacitySubmit(event, slot)}
+                    onKeyDown={(event) => handleEditKeyDown(event, slot)}
+                    aria-busy={isBusy}
+                    noValidate
+                  >
+                    <label
+                      htmlFor={`edit-cap-${slot.id}`}
+                      className="clinic-label"
+                    >
+                      New max capacity
+                    </label>
+                    <div className="slot-edit-controls">
+                      <input
+                        id={`edit-cap-${slot.id}`}
+                        type="number"
+                        min={Math.max(1, slot.booked_count)}
+                        step="1"
+                        autoFocus
+                        disabled={isBusy}
+                        aria-invalid={Boolean(editError)}
+                        aria-describedby={editError ? editErrorId : undefined}
+                        className="clinic-input slot-cap-input"
+                        value={editCapacity}
+                        onChange={(e) => {
+                          setEditCapacity(e.target.value)
+                          if (editError) setEditError('')
+                        }}
+                      />
+                      <button
+                        type="submit"
+                        className="clinic-btn-primary clinic-btn-sm"
+                        disabled={isBusy}
+                      >
+                        {isBusy ? 'Saving...' : 'Save'}
+                      </button>
+                      <button
+                        type="button"
+                        className="clinic-btn-outline clinic-btn-sm"
+                        disabled={isBusy}
+                        onClick={() => handleCancelEdit(slot)}
+                      >
+                        Cancel
+                      </button>
                     </div>
-                  )
-                })}
-              </div>
+                    {editError && (
+                      <p
+                        id={editErrorId}
+                        className="clinic-field-error slot-edit-error"
+                        role="alert"
+                      >
+                        {editError}
+                      </p>
+                    )}
+                  </form>
+                )}
+
+                {isConfirmingClose && (
+                  <div className="slot-manage-subpanel is-warning" role="alert">
+                    <p className="slot-confirm-text">
+                      This slot already has{' '}
+                      <strong>
+                        {slot.booked_count}{' '}
+                        {slot.booked_count === 1 ? 'booking' : 'bookings'}
+                      </strong>
+                      . Close it anyway?
+                    </p>
+                    <div className="slot-edit-controls">
+                      <button
+                        type="button"
+                        className="clinic-btn-outline clinic-btn-sm"
+                        disabled={isBusy}
+                        onClick={() => setConfirmCloseSlotId('')}
+                      >
+                        Keep open
+                      </button>
+                      <button
+                        type="button"
+                        className="clinic-btn-danger clinic-btn-sm"
+                        disabled={isBusy}
+                        onClick={() =>
+                          applyStatusChange(slot, 'closed', 'Slot closed.')
+                        }
+                      >
+                        {isBusy ? 'Closing...' : 'Confirm close'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </li>
             )
           })}
-        </div>
-      </div>
-
-      {selectedSlot && (
-        <div className="slot-detail-bar">
-          <div>
-            <p className="clinic-item-name">
-              {selectedSlot.slotLabel} — {selectedSlot.doctor}
-            </p>
-            <p className="clinic-item-sub">
-              {selectedSlot.booked} of {selectedSlot.capacity} tokens booked •{' '}
-              {selectedSlot.mode} • Status: {STATUS_LABELS[selectedSlot.status]}
-            </p>
-          </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
-            <button
-              type="button"
-              className="clinic-btn-outline"
-              disabled={
-                selectedSlot.status === 'closed' ||
-                selectedSlot.booked >= selectedSlot.capacity
-              }
-              onClick={() => handleBookOneToken(selectedSlot.id)}
-            >
-              +1 Book spot
-            </button>
-            <button
-              type="button"
-              className="clinic-btn-outline"
-              onClick={() => handleToggleSlotStatus(selectedSlot.id)}
-            >
-              {selectedSlot.status === 'closed' ? 'Reopen slot' : 'Close slot'}
-            </button>
-          </div>
-        </div>
+        </ul>
       )}
     </section>
   )
 }
-

@@ -11,7 +11,7 @@ import { getPatients } from '../api/patients'
 import PatientPicker from '../components/PatientPicker'
 import '../styles/book.css'
 import '../styles/patients.css'
-import { clearAuthSession } from '../utils/authApi'
+import { clearAuthSession, handleUnauthorizedError } from '../utils/authApi'
 
 function getSlotCapacityRemaining(slot) {
   const total = (slot.max_patients || 0) + (slot.overflow_count || 0)
@@ -102,9 +102,9 @@ export default function BookAppointmentPage() {
         setPatients(list)
       })
       .catch((error) => {
-        if (!cancelled) {
-          setPatientsError(error.message || 'Could not load patients.')
-        }
+        if (cancelled) return
+        if (handleUnauthorizedError(error, navigate)) return
+        setPatientsError(error.message || 'Could not load patients.')
       })
       .finally(() => {
         if (!cancelled) {
@@ -117,7 +117,7 @@ export default function BookAppointmentPage() {
     return () => {
       cancelled = true
     }
-  }, [refreshAllSlots])
+  }, [refreshAllSlots, navigate])
 
   // Default to Today, or fall back to Tomorrow once Today's slots load with 0 open.
   useEffect(() => {

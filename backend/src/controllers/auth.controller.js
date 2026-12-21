@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs'
 import { query, withTransaction } from '../config/db.js'
 import { signAuthToken } from '../middleware/auth.middleware.js'
+import { resolveClinic } from '../utils/clinic.js'
 import {
   validateLoginPayload,
   validateSignupPayload,
@@ -78,6 +79,8 @@ export async function signup(req, res, next) {
       )
 
       const createdUser = userInsert.rows[0]
+      const clinic = await resolveClinic(data.clinicId, client)
+      const resolvedClinicId = clinic?.id || null
 
       const patientInsert = await client.query(
         `INSERT INTO public.patients (
@@ -94,7 +97,7 @@ export async function signup(req, res, next) {
          RETURNING id, user_id, clinic_id, full_name, phone, date_of_birth, gender, preferred_language, messaging_consent, created_at`,
         [
           createdUser.id,
-          data.clinicId,
+          resolvedClinicId,
           data.fullName,
           data.phone,
           data.dateOfBirth,

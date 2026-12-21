@@ -16,6 +16,29 @@ const useSsl =
   connectionString.includes('supabase.co') ||
   connectionString.includes('supabase.com')
 
+const TRANSIENT_ERROR_CODES = new Set([
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'EPIPE',
+  'ENETRESET',
+  '57P01',
+  '57P02',
+  '57P03',
+  '08003',
+  '08006',
+])
+
+function isTransientConnectionError(error) {
+  if (!error) return false
+  if (TRANSIENT_ERROR_CODES.has(error.code)) return true
+  const message = String(error.message || '')
+  return (
+    message.includes('Connection terminated unexpectedly') ||
+    message.includes('Client has encountered a connection error') ||
+    message.includes('ECONNRESET')
+  )
+}
+
 /**
  * Shared PostgreSQL connection pool for Supabase / PostgreSQL.
  */
@@ -23,19 +46,29 @@ export const pool = new Pool({
   connectionString,
   ssl: useSsl ? { rejectUnauthorized: false } : false,
   max: 10,
-  idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 5000,
+  idleTimeoutMillis: 20000,
+  connectionTimeoutMillis: 10000,
+  keepAlive: true,
+  keepAliveInitialDelayMillis: 10000,
 })
 
 pool.on('error', (err) => {
-  console.error('Unexpected PostgreSQL pool error:', err)
+  console.error('Unexpected PostgreSQL pool error:', err.message)
 })
 
 /**
- * Run a parameterized SQL query against the pool.
+ * Run a parameterized SQL query against the pool, retrying once if an idle
+ * remote connection was closed by Supabase/NAT.
  */
-export function query(text, params) {
-  return pool.query(text, params)
+export async function query(text, params) {
+  try {
+    return await pool.query(text, params)
+  } catch (error) {
+    if (isTransientConnectionError(error)) {
+      return pool.query(text, params)
+    }
+    throw error
+  }
 }
 
 /**
@@ -43,16 +76,28 @@ export function query(text, params) {
  */
 export async function withTransaction(callback) {
   const client = await pool.connect()
+  const onClientError = (err) => {
+    console.error('PostgreSQL transaction client error:', err.message)
+  }
+  client.on('error', onClientError)
+
+  let releaseError = false
   try {
     await client.query('BEGIN')
     const result = await callback(client)
     await client.query('COMMIT')
     return result
   } catch (error) {
-    await client.query('ROLLBACK')
+    releaseError = error
+    try {
+      await client.query('ROLLBACK')
+    } catch {
+      // Ignore rollback errors when the socket was already dropped.
+    }
     throw error
   } finally {
-    client.release()
+    client.off('error', onClientError)
+    client.release(Boolean(releaseError))
   }
 }
 
@@ -60,5 +105,5 @@ export async function withTransaction(callback) {
  * Verify database connectivity on startup or health check.
  */
 export async function checkDbConnection() {
-  await pool.query('SELECT 1')
+  await query('SELECT 1')
 }

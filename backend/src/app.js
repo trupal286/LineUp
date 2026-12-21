@@ -1,7 +1,12 @@
 import cors from 'cors'
 import express from 'express'
 import { checkDbConnection } from './config/db.js'
+import appointmentsRoutes from './routes/appointments.routes.js'
 import authRoutes from './routes/auth.routes.js'
+import clinicRoutes from './routes/clinic.routes.js'
+import patientsRoutes from './routes/patients.routes.js'
+import slotsRoutes from './routes/slots.routes.js'
+import tokensRoutes from './routes/tokens.routes.js'
 
 const app = express()
 
@@ -27,6 +32,27 @@ app.get('/', (_req, res) => {
       'POST /api/auth/signup',
       'POST /api/auth/login',
       'GET /api/auth/me',
+      'GET /api/patients',
+      'POST /api/patients',
+      'PUT /api/patients/:id',
+      'DELETE /api/patients/:id',
+      'GET /api/slots',
+      'POST /api/slots/generate',
+      'GET /api/appointments',
+      'POST /api/appointments',
+      'PATCH /api/appointments/:id/cancel',
+      'GET /api/tokens/my',
+      'POST /api/tokens/:id/check-in',
+      'PATCH /api/tokens/:id/priority',
+      'GET /api/clinic/dashboard',
+      'POST /api/clinic/queue/call-next',
+      'POST /api/clinic/queue/no-show',
+      'POST /api/clinic/queue/finish',
+      'POST /api/clinic/walk-in',
+      'PATCH /api/clinic/settings',
+      'GET /api/clinic/slots',
+      'POST /api/clinic/slots',
+      'PATCH /api/clinic/slots/:id',
     ],
   })
 })
@@ -45,6 +71,11 @@ app.get('/api/health', async (_req, res) => {
 })
 
 app.use('/api/auth', authRoutes)
+app.use('/api/patients', patientsRoutes)
+app.use('/api/slots', slotsRoutes)
+app.use('/api/appointments', appointmentsRoutes)
+app.use('/api/tokens', tokensRoutes)
+app.use('/api/clinic', clinicRoutes)
 
 app.use((_req, res) => {
   res.status(404).json({ message: 'Route not found.' })

@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken'
+import { CLINIC_ROLES } from '../utils/clinic.js'
 
 export function getJwtSecret() {
   const secret = process.env.JWT_SECRET
@@ -31,4 +32,13 @@ export function requireAuth(req, res, next) {
   } catch {
     return res.status(401).json({ message: 'Invalid or expired token.' })
   }
+}
+
+export function requireClinicStaff(req, res, next) {
+  if (!req.auth || !CLINIC_ROLES.has(req.auth.role)) {
+    return res
+      .status(403)
+      .json({ message: 'Clinic staff access is required for this action.' })
+  }
+  return next()
 }

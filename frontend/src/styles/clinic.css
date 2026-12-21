@@ -534,6 +534,29 @@
   color: var(--color-danger);
 }
 
+.clinic-field-help {
+  font-size: 0.75rem;
+  color: rgba(22, 48, 46, 0.65);
+}
+
+.clinic-checkbox-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-ink);
+  cursor: pointer;
+}
+
+.clinic-checkbox {
+  margin-top: 0.12rem;
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+  accent-color: var(--color-primary);
+}
+
 .clinic-full-btn {
   width: 100%;
   justify-content: center;
@@ -1207,6 +1230,54 @@
 
 .slot-edit-error {
   flex-basis: 100%;
+}
+
+/* Dynamic break divider between consecutive slots (>30 min gap) */
+.slot-break-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.25rem 0.2rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--color-warning);
+}
+
+.slot-break-divider::before,
+.slot-break-divider::after {
+  content: '';
+  flex: 1;
+  border-top: 1px dashed color-mix(in srgb, var(--color-warning) 45%, transparent);
+}
+
+/* Bookings nested under each slot card */
+.slot-bookings-list {
+  margin-top: 0.7rem;
+  padding-top: 0.65rem;
+  border-top: 1px dashed color-mix(in srgb, var(--color-ink) 14%, transparent);
+  list-style: none;
+  padding-left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.slot-booking-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border-radius: 0.6rem;
+  background-color: #ffffff;
+  border: 1px solid color-mix(in srgb, var(--color-ink) 8%, transparent);
+  padding: 0.5rem 0.7rem;
+}
+
+.slot-booking-name {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--color-ink);
 }
 
 .slot-cap-input {

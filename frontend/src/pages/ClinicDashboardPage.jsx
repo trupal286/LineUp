@@ -1,21 +1,27 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  addDaysIso,
-  countOpenSlotsForDate,
-  deriveTodayWorkingHours,
+  createWalkIn,
+  getClinicAppointments,
   getClinicDashboard,
   getClinicSlots,
-  getTodayIsoDate,
 } from '../api/clinic'
 import ClinicBookingSlots from '../components/ClinicBookingSlots'
 import { DEFAULT_DOCTOR_NAME } from '../config/clinicDefaults'
+import usePolling from '../hooks/usePolling'
 import '../styles/clinic.css'
 import {
   clearAuthSession,
   getAuthSession,
   handleUnauthorizedError,
 } from '../utils/authApi'
+import { isValidPhone } from '../utils/authValidation'
+import {
+  countOpenSlotsForDate,
+  deriveWorkingHours,
+  formatSlotRange,
+  getThreeDayWindow,
+} from '../utils/slots'
 
 const ROLE_LABELS = {
   doctor: 'Doctor',
@@ -57,10 +63,11 @@ export default function ClinicDashboardPage() {
   const navigate = useNavigate()
   const session = getAuthSession()
 
-  const todayIso = useMemo(() => getTodayIsoDate(), [])
+  const dayWindow = useMemo(() => getThreeDayWindow(), [])
+  const todayIso = dayWindow[0]?.slot_date || ''
   const dayDates = useMemo(
-    () => Array.from({ length: 3 }, (_, idx) => addDaysIso(todayIso, idx)),
-    [todayIso],
+    () => dayWindow.map((day) => day.slot_date),
+    [dayWindow],
   )
   const endDateIso = dayDates[dayDates.length - 1]
 
@@ -74,27 +81,54 @@ export default function ClinicDashboardPage() {
   const [isSlotsLoading, setIsSlotsLoading] = useState(true)
   const [slotsError, setSlotsError] = useState('')
 
+  const [clinicAppointments, setClinicAppointments] = useState([])
+
   const [patientSearch, setPatientSearch] = useState('')
   const [patientStatusFilter, setPatientStatusFilter] = useState('All')
 
+  const [walkIn, setWalkIn] = useState({
+    name: '',
+    mobile: '',
+    reason: '',
+    priority: 'normal',
+    hasInfectiousSymptoms: false,
+    messagingConsent: false,
+  })
+  const [walkInErrors, setWalkInErrors] = useState({})
+  const [walkInServerError, setWalkInServerError] = useState('')
+  const [walkInSuccess, setWalkInSuccess] = useState('')
+  const [isIssuingWalkIn, setIsIssuingWalkIn] = useState(false)
+  const isSubmittingWalkInRef = useRef(false)
+
+  useEffect(() => {
+    if (!walkInSuccess) return undefined
+    const timer = setTimeout(() => setWalkInSuccess(''), 5000)
+    return () => clearTimeout(timer)
+  }, [walkInSuccess])
+
   const loadDashboard = useCallback(
-    async (isCancelled = () => false) => {
-      setIsDashboardLoading(true)
-      setDashboardError('')
+    async ({ silent = false, isCancelled = () => false } = {}) => {
+      if (!silent && !isCancelled()) {
+        setIsDashboardLoading(true)
+        setDashboardError('')
+      }
 
       try {
         const data = await getClinicDashboard()
         if (!isCancelled()) {
           setQueue(data)
+          setDashboardError('')
         }
       } catch (error) {
         if (isCancelled()) return
         if (handleUnauthorizedError(error, navigate)) return
-        setDashboardError(
-          error.message || 'Unable to load clinic dashboard. Please try again.',
-        )
+        if (!silent) {
+          setDashboardError(
+            error.message || 'Unable to load clinic dashboard. Please try again.',
+          )
+        }
       } finally {
-        if (!isCancelled()) {
+        if (!silent && !isCancelled()) {
           setIsDashboardLoading(false)
         }
       }
@@ -103,23 +137,28 @@ export default function ClinicDashboardPage() {
   )
 
   const loadSlots = useCallback(
-    async (isCancelled = () => false) => {
-      setIsSlotsLoading(true)
-      setSlotsError('')
+    async ({ silent = false, isCancelled = () => false } = {}) => {
+      if (!silent && !isCancelled()) {
+        setIsSlotsLoading(true)
+        setSlotsError('')
+      }
 
       try {
         const list = await getClinicSlots({ from: todayIso, to: endDateIso })
         if (!isCancelled()) {
           setSlots(list)
+          setSlotsError('')
         }
       } catch (error) {
         if (isCancelled()) return
         if (handleUnauthorizedError(error, navigate)) return
-        setSlotsError(
-          error.message || 'Unable to load clinic slots. Please try again.',
-        )
+        if (!silent) {
+          setSlotsError(
+            error.message || 'Unable to load clinic slots. Please try again.',
+          )
+        }
       } finally {
-        if (!isCancelled()) {
+        if (!silent && !isCancelled()) {
           setIsSlotsLoading(false)
         }
       }
@@ -127,20 +166,125 @@ export default function ClinicDashboardPage() {
     [navigate, todayIso, endDateIso],
   )
 
+  const loadClinicAppointments = useCallback(
+    async ({ isCancelled = () => false } = {}) => {
+      try {
+        const list = await getClinicAppointments()
+        if (!isCancelled()) {
+          setClinicAppointments(list)
+        }
+      } catch (error) {
+        if (isCancelled()) return
+        handleUnauthorizedError(error, navigate)
+      }
+    },
+    [navigate],
+  )
+
   useEffect(() => {
     let cancelled = false
-    loadDashboard(() => cancelled)
-    loadSlots(() => cancelled)
+    loadDashboard({ silent: false, isCancelled: () => cancelled })
+    loadSlots({ silent: false, isCancelled: () => cancelled })
+    loadClinicAppointments({ isCancelled: () => cancelled })
     return () => {
       cancelled = true
     }
-  }, [loadDashboard, loadSlots])
+  }, [loadDashboard, loadSlots, loadClinicAppointments])
+
+  // Refresh dashboard, slots, and bookings every 10s while the tab is visible.
+  usePolling(
+    useCallback(() => {
+      loadDashboard({ silent: true })
+      loadSlots({ silent: true })
+      loadClinicAppointments()
+    }, [loadDashboard, loadSlots, loadClinicAppointments]),
+    10000,
+    true,
+  )
 
   // TODO: wire to API — POST /api/clinic/queue/call-next
   // TODO: wire to API — POST /api/clinic/queue/no-show
   // TODO: wire to API — POST /api/clinic/queue/finish
-  // TODO: wire to API — POST /api/clinic/walk-in
   // TODO: wire to API — PATCH /api/clinic/settings
+
+  async function handleWalkInSubmit(event) {
+    event.preventDefault()
+    if (isSubmittingWalkInRef.current) return
+
+    setWalkInServerError('')
+    setWalkInSuccess('')
+
+    const nextErrors = {}
+    const trimmedName = walkIn.name.trim()
+    const trimmedMobile = walkIn.mobile.trim()
+    const trimmedReason = walkIn.reason.trim()
+
+    if (!trimmedName || trimmedName.length < 2) {
+      nextErrors.name = 'Patient name is required (at least 2 characters).'
+    } else if (trimmedName.length > 120) {
+      nextErrors.name = 'Patient name must be 120 characters or fewer.'
+    }
+
+    if (!trimmedMobile || !isValidPhone(trimmedMobile)) {
+      nextErrors.mobile = 'Enter a valid 10-digit mobile number.'
+    }
+
+    if (trimmedReason.length > 255) {
+      nextErrors.reason = 'Reason must be 255 characters or fewer.'
+    }
+
+    if (!walkIn.messagingConsent) {
+      nextErrors.messagingConsent =
+        'Patient consent is required for WhatsApp reminders.'
+    }
+
+    setWalkInErrors(nextErrors)
+    if (Object.keys(nextErrors).length > 0) return
+
+    isSubmittingWalkInRef.current = true
+    setIsIssuingWalkIn(true)
+
+    try {
+      const result = await createWalkIn({
+        name: trimmedName,
+        mobile: trimmedMobile,
+        reason: trimmedReason,
+        priority: walkIn.priority,
+        hasInfectiousSymptoms: walkIn.hasInfectiousSymptoms,
+        messagingConsent: true,
+      })
+
+      const tokenCode = result?.token?.token_code || ''
+      setWalkInSuccess(
+        tokenCode
+          ? `Token ${tokenCode} issued to ${trimmedName}`
+          : `Token issued to ${trimmedName}`,
+      )
+      setWalkIn({
+        name: '',
+        mobile: '',
+        reason: '',
+        priority: 'normal',
+        hasInfectiousSymptoms: false,
+        messagingConsent: false,
+      })
+      setWalkInErrors({})
+
+      await Promise.all([
+        loadDashboard({ silent: true }),
+        loadSlots({ silent: true }),
+        loadClinicAppointments(),
+      ])
+    } catch (error) {
+      if (handleUnauthorizedError(error, navigate)) return
+      setWalkInServerError(
+        error.message || 'Unable to issue walk-in token. Please try again.',
+      )
+    } finally {
+      isSubmittingWalkInRef.current = false
+      setIsIssuingWalkIn(false)
+    }
+  }
 
   function handleLogout() {
     clearAuthSession()
@@ -167,11 +311,82 @@ export default function ClinicDashboardPage() {
     apiDoctorName ||
     (isLoggedInDoctor && loggedInName ? loggedInName : DEFAULT_DOCTOR_NAME)
 
+  const slotById = useMemo(() => {
+    const map = {}
+    for (const slot of slots) {
+      map[slot.id] = slot
+    }
+    return map
+  }, [slots])
+
+  const bookingsBySlotId = useMemo(() => {
+    const grouped = {}
+    const seenTokenIds = new Set()
+
+    const addBooking = (slotId, entry) => {
+      if (!slotId) return
+      if (!grouped[slotId]) grouped[slotId] = []
+      if (entry.tokenId && seenTokenIds.has(entry.tokenId)) return
+      if (entry.tokenId) seenTokenIds.add(entry.tokenId)
+      grouped[slotId].push(entry)
+    }
+
+    // Prefer clinic appointments (covers Today, Tomorrow, and Day after tomorrow).
+    for (const appt of clinicAppointments) {
+      addBooking(appt.slotId, appt)
+    }
+
+    // Merge today's dashboard items in case any token exceeds the 100-row appointments cap.
+    if (queue?.currentPatient) {
+      addBooking(queue.currentPatient.slotId, {
+        id: queue.currentPatient.id,
+        tokenId: queue.currentPatient.id,
+        tokenCode: queue.currentPatient.tokenCode,
+        patientName: queue.currentPatient.patientName,
+        type: queue.currentPatient.type,
+        reason: queue.currentPatient.reason,
+        priority: queue.currentPatient.priority,
+        lane: queue.currentPatient.lane,
+        tokenStatus: queue.currentPatient.status,
+      })
+    }
+
+    for (const item of queue?.waitingList || []) {
+      addBooking(item.slotId, {
+        id: item.id,
+        tokenId: item.id,
+        tokenCode: item.tokenCode,
+        patientName: item.patientName,
+        type: item.type,
+        reason: item.reason,
+        priority: item.priority,
+        lane: item.lane,
+        tokenStatus: item.status,
+      })
+    }
+
+    for (const item of queue?.earlierToday || []) {
+      addBooking(item.slotId, {
+        id: item.id,
+        tokenId: item.id,
+        tokenCode: item.tokenCode,
+        patientName: item.patientName,
+        type: item.type,
+        reason: item.reason,
+        priority: 'normal',
+        lane: 'general',
+        tokenStatus: item.status === 'No-show' ? 'no_show' : 'completed',
+      })
+    }
+
+    return grouped
+  }, [clinicAppointments, queue])
+
   const workingHoursLabel = isSlotsLoading
     ? 'Loading hours...'
     : slotsError
       ? 'Hours unavailable'
-      : deriveTodayWorkingHours(slots, todayIso) || 'No slots scheduled today'
+      : deriveWorkingHours(slots, todayIso) || 'No slots scheduled today'
 
   const openSlotsTodayCount =
     isSlotsLoading || slotsError
@@ -276,10 +491,9 @@ export default function ClinicDashboardPage() {
                 <span>{statusPillText}</span>
               </span>
 
-              {loggedInName && (
+              {loggedInRoleLabel && (
                 <span className="clinic-name-label clinic-hide-mobile">
-                  {loggedInName}
-                  {loggedInRoleLabel ? ` · ${loggedInRoleLabel}` : ''}
+                  {loggedInRoleLabel}
                 </span>
               )}
 
@@ -504,38 +718,52 @@ export default function ClinicDashboardPage() {
                     </p>
                   ) : (
                     <ul className="clinic-queue-list">
-                      {queue.waitingList.map((item, index) => (
-                        <li key={item.id} className="clinic-queue-item">
-                          <div className="clinic-queue-item-left">
-                            <span className="clinic-token-chip">
-                              {item.tokenCode}
-                            </span>
-                            <div>
-                              <p className="clinic-item-name">
-                                {item.patientName}
-                              </p>
-                              <p className="clinic-item-sub">
-                                {item.reason} • {item.type} • ~
-                                {typeof item.waitMinutes === 'number'
-                                  ? item.waitMinutes
-                                  : (index + 1) * queue.avgMinutesPerPatient}{' '}
-                                min wait
-                              </p>
+                      {queue.waitingList.map((item, index) => {
+                        const matchedSlot = slotById[item.slotId]
+                        // TODO: needs backend — waitingList[] omits slot_start_time / slot_end_time (joined via slotId here)
+                        const slotTimeText = matchedSlot
+                          ? formatSlotRange(
+                              matchedSlot.start_time,
+                              matchedSlot.end_time,
+                            )
+                          : ''
+                        return (
+                          <li key={item.id} className="clinic-queue-item">
+                            <div className="clinic-queue-item-left">
+                              <span className="clinic-token-chip">
+                                {item.tokenCode}
+                              </span>
+                              <div>
+                                <p className="clinic-item-name">
+                                  {item.patientName}
+                                </p>
+                                <p className="clinic-item-sub">
+                                  {slotTimeText ? `${slotTimeText} • ` : ''}
+                                  {item.reason} • ~
+                                  {typeof item.waitMinutes === 'number'
+                                    ? item.waitMinutes
+                                    : (index + 1) * queue.avgMinutesPerPatient}{' '}
+                                  min wait
+                                </p>
+                              </div>
                             </div>
-                          </div>
 
-                          <div className="clinic-badge-group">
-                            <span className={getLanePillClass(item.lane)}>
-                              {LANE_LABELS[item.lane] || item.lane}
-                            </span>
-                            <span
-                              className={getPriorityPillClass(item.priority)}
-                            >
-                              {PRIORITY_LABELS[item.priority] || item.priority}
-                            </span>
-                          </div>
-                        </li>
-                      ))}
+                            <div className="clinic-badge-group">
+                              <span className="clinic-pill clinic-pill-muted">
+                                {item.type}
+                              </span>
+                              <span className={getLanePillClass(item.lane)}>
+                                {LANE_LABELS[item.lane] || item.lane}
+                              </span>
+                              <span
+                                className={getPriorityPillClass(item.priority)}
+                              >
+                                {PRIORITY_LABELS[item.priority] || item.priority}
+                              </span>
+                            </div>
+                          </li>
+                        )
+                      })}
                     </ul>
                   )}
                 </section>
@@ -644,13 +872,11 @@ export default function ClinicDashboardPage() {
                 >
                   <div className="clinic-card-head">
                     <h2 className="clinic-item-name">Add walk-in</h2>
-                    <span className="clinic-coming-soon-note">Coming soon</span>
                   </div>
 
-                  {/* TODO: wire to API — POST /api/clinic/walk-in */}
                   <form
                     className="clinic-form"
-                    onSubmit={(e) => e.preventDefault()}
+                    onSubmit={handleWalkInSubmit}
                     noValidate
                   >
                     <div className="clinic-field">
@@ -662,23 +888,61 @@ export default function ClinicDashboardPage() {
                         type="text"
                         className="clinic-input"
                         placeholder="Patient full name"
-                        disabled
-                        title="Coming soon"
+                        value={walkIn.name}
+                        disabled={isIssuingWalkIn}
+                        aria-invalid={Boolean(walkInErrors.name)}
+                        onChange={(e) => {
+                          setWalkIn((prev) => ({
+                            ...prev,
+                            name: e.target.value,
+                          }))
+                          if (walkInErrors.name) {
+                            setWalkInErrors((prev) => ({ ...prev, name: '' }))
+                          }
+                        }}
                       />
+                      {walkInErrors.name && (
+                        <p className="clinic-field-error" role="alert">
+                          {walkInErrors.name}
+                        </p>
+                      )}
                     </div>
 
                     <div className="clinic-field">
                       <label htmlFor="walkin-mobile" className="clinic-label">
-                        Mobile (optional)
+                        Mobile
                       </label>
                       <input
                         id="walkin-mobile"
                         type="tel"
+                        inputMode="tel"
                         className="clinic-input"
-                        placeholder="+91 98765 43210"
-                        disabled
-                        title="Coming soon"
+                        placeholder="9876543210"
+                        value={walkIn.mobile}
+                        disabled={isIssuingWalkIn}
+                        aria-invalid={Boolean(walkInErrors.mobile)}
+                        aria-describedby="walkin-mobile-help"
+                        onChange={(e) => {
+                          setWalkIn((prev) => ({
+                            ...prev,
+                            mobile: e.target.value,
+                          }))
+                          if (walkInErrors.mobile) {
+                            setWalkInErrors((prev) => ({
+                              ...prev,
+                              mobile: '',
+                            }))
+                          }
+                        }}
                       />
+                      <p id="walkin-mobile-help" className="clinic-field-help">
+                        Used for WhatsApp appointment and queue reminders.
+                      </p>
+                      {walkInErrors.mobile && (
+                        <p className="clinic-field-error" role="alert">
+                          {walkInErrors.mobile}
+                        </p>
+                      )}
                     </div>
 
                     <div className="clinic-field">
@@ -690,19 +954,129 @@ export default function ClinicDashboardPage() {
                         type="text"
                         className="clinic-input"
                         placeholder="Fever, follow-up, report review..."
-                        disabled
-                        title="Coming soon"
+                        value={walkIn.reason}
+                        disabled={isIssuingWalkIn}
+                        aria-invalid={Boolean(walkInErrors.reason)}
+                        onChange={(e) => {
+                          setWalkIn((prev) => ({
+                            ...prev,
+                            reason: e.target.value,
+                          }))
+                          if (walkInErrors.reason) {
+                            setWalkInErrors((prev) => ({
+                              ...prev,
+                              reason: '',
+                            }))
+                          }
+                        }}
                       />
+                      {walkInErrors.reason && (
+                        <p className="clinic-field-error" role="alert">
+                          {walkInErrors.reason}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="clinic-field">
+                      <label htmlFor="walkin-priority" className="clinic-label">
+                        Priority
+                      </label>
+                      <select
+                        id="walkin-priority"
+                        className="clinic-input"
+                        value={walkIn.priority}
+                        disabled={isIssuingWalkIn}
+                        onChange={(e) =>
+                          setWalkIn((prev) => ({
+                            ...prev,
+                            priority: e.target.value,
+                          }))
+                        }
+                      >
+                        <option value="normal">Normal</option>
+                        <option value="senior">Senior</option>
+                        <option value="emergency">Emergency</option>
+                      </select>
+                    </div>
+
+                    <label
+                      htmlFor="walkin-symptoms"
+                      className="clinic-checkbox-row"
+                    >
+                      <input
+                        id="walkin-symptoms"
+                        type="checkbox"
+                        className="clinic-checkbox"
+                        checked={walkIn.hasInfectiousSymptoms}
+                        disabled={isIssuingWalkIn}
+                        onChange={(e) =>
+                          setWalkIn((prev) => ({
+                            ...prev,
+                            hasInfectiousSymptoms: e.target.checked,
+                          }))
+                        }
+                      />
+                      <span>Fever, cough or cold symptoms</span>
+                    </label>
+
+                    <div className="clinic-field">
+                      <label
+                        htmlFor="walkin-consent"
+                        className="clinic-checkbox-row"
+                      >
+                        <input
+                          id="walkin-consent"
+                          type="checkbox"
+                          className="clinic-checkbox"
+                          checked={walkIn.messagingConsent}
+                          disabled={isIssuingWalkIn}
+                          aria-invalid={Boolean(walkInErrors.messagingConsent)}
+                          onChange={(e) => {
+                            setWalkIn((prev) => ({
+                              ...prev,
+                              messagingConsent: e.target.checked,
+                            }))
+                            if (walkInErrors.messagingConsent) {
+                              setWalkInErrors((prev) => ({
+                                ...prev,
+                                messagingConsent: '',
+                              }))
+                            }
+                          }}
+                        />
+                        <span>Patient agrees to receive WhatsApp reminders</span>
+                      </label>
+                      {walkInErrors.messagingConsent && (
+                        <p className="clinic-field-error" role="alert">
+                          {walkInErrors.messagingConsent}
+                        </p>
+                      )}
                     </div>
 
                     <button
                       type="submit"
                       className="clinic-btn-primary clinic-full-btn"
-                      disabled
-                      title="Coming soon"
+                      disabled={!walkIn.messagingConsent || isIssuingWalkIn}
                     >
-                      Give token
+                      {isIssuingWalkIn ? 'Issuing...' : 'Give token'}
                     </button>
+
+                    {walkInServerError && (
+                      <p className="clinic-field-error" role="alert">
+                        {walkInServerError}
+                      </p>
+                    )}
+
+                    {walkInSuccess && (
+                      <p
+                        className="clinic-alert-banner is-success"
+                        style={{ marginTop: 0 }}
+                        role="status"
+                        aria-live="polite"
+                      >
+                        {walkInSuccess}
+                      </p>
+                    )}
                   </form>
                 </section>
 
@@ -780,10 +1154,17 @@ export default function ClinicDashboardPage() {
         {activeTab === 'slots' && (
           <ClinicBookingSlots
             slots={slots}
+            bookingsBySlotId={bookingsBySlotId}
             isLoading={isSlotsLoading}
             loadError={slotsError}
-            onRetry={() => loadSlots()}
-            onRefreshSlots={() => loadSlots()}
+            onRetry={() => loadSlots({ silent: false })}
+            onRefreshSlots={() =>
+              Promise.all([
+                loadSlots({ silent: true }),
+                loadDashboard({ silent: true }),
+                loadClinicAppointments(),
+              ])
+            }
             todayIso={todayIso}
             dayDates={dayDates}
           />

@@ -1,17 +1,17 @@
 import { getAuthSession } from '../utils/authApi'
+import { formatPhoneForApi } from '../utils/authValidation'
+import { normalizeSlotRow, sortSlots } from '../utils/slots'
 
 /**
- * Clinic dashboard & slots API layer.
+ * Clinic dashboard, slots, walk-in, and clinic bookings API layer.
  *
  * Wired to:
  * - GET /api/clinic/dashboard (read-only)
  * - GET /api/clinic/slots
  * - POST /api/clinic/slots
  * - PATCH /api/clinic/slots/:id
- *
- * Field names match supabase/migrations/schema.sql,
- * 20261218053345_add_frontend_support_and_indexes.sql, and
- * backend/src/controllers/clinic.controller.js.
+ * - POST /api/clinic/walk-in
+ * - GET /api/appointments (staff-scoped, LIMIT 100)
  *
  * Never log patient or health data to the console and never store it in localStorage.
  */
@@ -92,7 +92,7 @@ function normalizeHistoryRow(item) {
     slotId: item.slotId || '',
     tokenCode: item.tokenCode || '—',
     patientName: item.patientName || '',
-    // TODO: needs backend field — backend currently sets earlierToday[].doctor to clinic.name
+    // TODO: needs backend — backend currently sets earlierToday[].doctor to clinic.name
     doctor: item.doctor || '',
     time: item.time || '',
     type: item.type || 'Online',
@@ -101,27 +101,6 @@ function normalizeHistoryRow(item) {
   }
 }
 
-function normalizeSlotRow(row) {
-  return {
-    id: row.id,
-    clinic_id: row.clinic_id,
-    template_id: row.template_id ?? null,
-    staff_id: row.staff_id ?? null,
-    slot_date: String(row.slot_date || '').slice(0, 10),
-    start_time: String(row.start_time || ''),
-    end_time: String(row.end_time || ''),
-    max_patients: Number(row.max_patients) || 0,
-    overflow_count: Number(row.overflow_count) || 0,
-    booked_count: Number(row.booked_count) || 0,
-    last_token_number: Number(row.last_token_number) || 0,
-    status: row.status || 'open',
-    created_at: row.created_at || '',
-  }
-}
-
-/**
- * Adapts the GET /api/clinic/dashboard payload to the shape ClinicDashboardPage expects.
- */
 function adaptClinicDashboard(data = {}) {
   const clinicName = data.clinicName || 'Clinic'
   const currentPatient = normalizeQueuePatient(data.currentPatient)
@@ -170,70 +149,26 @@ function adaptClinicDashboard(data = {}) {
   }
 }
 
-export function getTodayIsoDate(referenceDate = new Date()) {
-  const year = referenceDate.getFullYear()
-  const month = String(referenceDate.getMonth() + 1).padStart(2, '0')
-  const day = String(referenceDate.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
-
-export function addDaysIso(isoDate, days) {
-  const [y, m, d] = isoDate.split('-').map(Number)
-  const date = new Date(Date.UTC(y, m - 1, d))
-  date.setUTCDate(date.getUTCDate() + days)
-  return date.toISOString().slice(0, 10)
-}
-
-export function formatSlotTimeLabel(timeStr = '') {
-  const [hoursStr = '0', minutesStr = '0'] = String(timeStr).split(':')
-  const hours24 = Number(hoursStr)
-  const minutes = minutesStr.padStart(2, '0')
-  if (Number.isNaN(hours24)) return timeStr
-  const suffix = hours24 >= 12 ? 'PM' : 'AM'
-  const hours12 = hours24 % 12 === 0 ? 12 : hours24 % 12
-  return `${hours12}:${minutes} ${suffix}`
-}
-
-export function formatDayChipLabel(isoDate, todayIso) {
-  if (isoDate === todayIso) return 'Today'
-  if (isoDate === addDaysIso(todayIso, 1)) return 'Tomorrow'
-  const [y, m, d] = isoDate.split('-').map(Number)
-  const date = new Date(y, m - 1, d)
-  return date.toLocaleDateString('en-US', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-  })
-}
-
-export function deriveTodayWorkingHours(slots = [], todayIso = '') {
-  const activeToday = slots.filter(
-    (slot) => slot.slot_date === todayIso && slot.status !== 'cancelled',
-  )
-  if (activeToday.length === 0) return ''
-
-  let earliest = activeToday[0].start_time
-  let latest = activeToday[0].end_time
-
-  for (const slot of activeToday) {
-    if (slot.start_time && slot.start_time < earliest) {
-      earliest = slot.start_time
-    }
-    if (slot.end_time && slot.end_time > latest) {
-      latest = slot.end_time
-    }
+function normalizeClinicAppointment(row) {
+  return {
+    id: row.id,
+    slotId: row.slot_id || '',
+    patientId: row.patient_id || '',
+    patientName: row.patient_name || '',
+    type: row.booking_type === 'walk_in' ? 'Walk-in' : 'Online',
+    bookingType: row.booking_type || 'scheduled',
+    reason: row.visit_reason || 'Consultation',
+    appointmentStatus: row.status || 'booked',
+    slotDate: String(row.slot_date || '').slice(0, 10),
+    startTime: String(row.start_time || ''),
+    endTime: String(row.end_time || ''),
+    tokenId: row.token_id || '',
+    tokenNumber: row.token_number ?? null,
+    tokenCode: row.token_code || '—',
+    priority: row.priority || 'normal',
+    lane: row.lane || 'general',
+    tokenStatus: row.token_status || row.status || 'booked',
   }
-
-  return `${formatSlotTimeLabel(earliest)} – ${formatSlotTimeLabel(latest)}`
-}
-
-export function countOpenSlotsForDate(slots = [], targetDate = '') {
-  return slots.filter(
-    (slot) =>
-      slot.slot_date === targetDate &&
-      slot.status === 'open' &&
-      slot.booked_count < slot.max_patients + slot.overflow_count,
-  ).length
 }
 
 /**
@@ -271,7 +206,23 @@ export async function getClinicSlots({ from, to } = {}) {
     : '/api/clinic/slots'
 
   const data = await request(path, { method: 'GET' })
-  return Array.isArray(data) ? data.map(normalizeSlotRow) : []
+  return Array.isArray(data) ? sortSlots(data.map(normalizeSlotRow)) : []
+}
+
+/**
+ * GET /api/appointments (staff-scoped)
+ * TODO: needs backend — add date-range filtering (currently LIMIT 100 across all dates).
+ */
+export async function getClinicAppointments() {
+  const data = await request('/api/appointments', { method: 'GET' })
+  if (!Array.isArray(data)) return []
+  return data
+    .map(normalizeClinicAppointment)
+    .filter(
+      (item) =>
+        item.appointmentStatus !== 'cancelled' &&
+        item.tokenStatus !== 'cancelled',
+    )
 }
 
 /**
@@ -320,8 +271,48 @@ export async function updateClinicSlot(id, { max_patients, status } = {}) {
   return normalizeSlotRow(data)
 }
 
+/**
+ * POST /api/clinic/walk-in
+ */
+export async function createWalkIn({
+  name,
+  mobile,
+  reason = '',
+  priority = 'normal',
+  hasInfectiousSymptoms = false,
+  messagingConsent = true,
+  slotId = null,
+}) {
+  const body = {
+    name: typeof name === 'string' ? name.trim() : '',
+    mobile: formatPhoneForApi(mobile),
+    reason: typeof reason === 'string' ? reason.trim() : '',
+    priority: ['normal', 'senior', 'emergency'].includes(priority)
+      ? priority
+      : 'normal',
+    hasInfectiousSymptoms: Boolean(hasInfectiousSymptoms),
+    // TODO: backend currently derives consent from the mobile number
+    messagingConsent: Boolean(messagingConsent),
+  }
+  if (slotId) {
+    body.slotId = slotId
+  }
+
+  const data = await request('/api/clinic/walk-in', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+
+  return {
+    token: data?.token || null,
+    appointment: data?.appointment || null,
+    patient: data?.patient || null,
+    slot: data?.slot ? normalizeSlotRow(data.slot) : null,
+    dashboard: data?.dashboard ? adaptClinicDashboard(data.dashboard) : null,
+  }
+}
+
 // TODO: wire to API — POST /api/clinic/queue/call-next
 // TODO: wire to API — POST /api/clinic/queue/no-show
 // TODO: wire to API — POST /api/clinic/queue/finish
-// TODO: wire to API — POST /api/clinic/walk-in
 // TODO: wire to API — PATCH /api/clinic/settings

@@ -1,4 +1,5 @@
 import { getAuthSession } from '../utils/authApi'
+import { formatPhoneForApi } from '../utils/authValidation'
 
 /**
  * Patient profile API layer.
@@ -106,7 +107,7 @@ function toPatientPayload(payload = {}, { isUpdate = false } = {}) {
   }
 
   if (typeof payload.phone === 'string' && payload.phone.trim() !== '') {
-    body.phone = payload.phone.trim()
+    body.phone = formatPhoneForApi(payload.phone)
   }
 
   if (isUpdate) {

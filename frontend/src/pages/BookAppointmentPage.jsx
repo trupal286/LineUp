@@ -1,36 +1,35 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import {
+  cancelAppointment,
   createAppointment,
-  formatSlotTime,
-  getBookableDays,
+  getAppointments,
   getSlots,
-  isSlotTimePassed,
 } from '../api/appointments'
 import { getPatients } from '../api/patients'
 import PatientPicker from '../components/PatientPicker'
+import { DEFAULT_DOCTOR_NAME } from '../config/clinicDefaults'
 import '../styles/book.css'
 import '../styles/patients.css'
 import { clearAuthSession, handleUnauthorizedError } from '../utils/authApi'
+import {
+  formatDayLabel,
+  formatSlotRange,
+  formatSlotTime,
+  getEffectiveSlotStatus,
+  getSlotAvailabilityLabel,
+  getThreeDayWindow,
+  groupSlotsByPeriod,
+} from '../utils/slots'
 
-function getSlotCapacityRemaining(slot) {
-  const total = (slot.max_patients || 0) + (slot.overflow_count || 0)
-  return Math.max(0, total - (slot.booked_count || 0))
-}
-
-function isSlotDisabled(slot, isToday) {
-  if (slot.status !== 'open') return true
-  if (getSlotCapacityRemaining(slot) <= 0) return true
-  if (isToday && isSlotTimePassed(slot.slot_date, slot.start_time)) return true
-  return false
-}
+const ACTIVE_APPT_STATUSES = new Set(['booked', 'checked_in'])
 
 export default function BookAppointmentPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const [searchParams] = useSearchParams()
 
-  const bookableDays = useMemo(() => getBookableDays(), [])
+  const bookableDays = useMemo(() => getThreeDayWindow(), [])
   const todayDate = bookableDays[0]?.slot_date || ''
   const tomorrowDate = bookableDays[1]?.slot_date || ''
 
@@ -41,13 +40,19 @@ export default function BookAppointmentPage() {
   )
 
   const [patients, setPatients] = useState([])
+  const [activeAppointments, setActiveAppointments] = useState([])
   const [isLoadingPatients, setIsLoadingPatients] = useState(true)
   const [patientsError, setPatientsError] = useState('')
   const [selectedPatientId, setSelectedPatientId] = useState(initialPatientId)
 
+  // TODO: needs backend — GET /api/slots does not return clinicName or doctorName.
+  const [clinicName, setClinicName] = useState('')
+  const doctorName = DEFAULT_DOCTOR_NAME
+
   const [activeDayDate, setActiveDayDate] = useState(todayDate)
   const hasUserPickedTab = useRef(false)
   const hasCheckedDefaultDay = useRef(false)
+  const isSubmittingRef = useRef(false)
 
   const [slotsByDate, setSlotsByDate] = useState({})
   const [slotsLoadingByDate, setSlotsLoadingByDate] = useState({})
@@ -58,7 +63,10 @@ export default function BookAppointmentPage() {
 
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
-  const [bookingResult, setBookingResult] = useState(null)
+
+  const [confirmCancel, setConfirmCancel] = useState(false)
+  const [isCancelling, setIsCancelling] = useState(false)
+  const [cancelError, setCancelError] = useState('')
 
   useEffect(() => {
     if (!savedBanner) return undefined
@@ -91,35 +99,60 @@ export default function BookAppointmentPage() {
     })
   }, [bookableDays, loadDaySlots])
 
-  useEffect(() => {
-    let cancelled = false
-    setIsLoadingPatients(true)
-    setPatientsError('')
+  const refreshAppointments = useCallback(
+    async (isCancelled = () => false) => {
+      try {
+        const appts = await getAppointments()
+        if (isCancelled()) return
+        const foundClinic = appts.find((a) => a.clinic_name)?.clinic_name
+        if (foundClinic) setClinicName(foundClinic)
+        setActiveAppointments(
+          appts.filter((a) => ACTIVE_APPT_STATUSES.has(a.status)),
+        )
+      } catch (error) {
+        if (isCancelled()) return
+        handleUnauthorizedError(error, navigate)
+      }
+    },
+    [navigate],
+  )
 
-    getPatients()
-      .then((list) => {
-        if (cancelled) return
-        setPatients(list)
-      })
-      .catch((error) => {
-        if (cancelled) return
+  const loadPatientsAndMeta = useCallback(
+    async (isCancelled = () => false) => {
+      setIsLoadingPatients(true)
+      setPatientsError('')
+
+      try {
+        const list = await getPatients()
+        if (!isCancelled()) {
+          setPatients(list)
+          setSelectedPatientId((prev) => prev || list[0]?.id || '')
+        }
+      } catch (error) {
+        if (isCancelled()) return
         if (handleUnauthorizedError(error, navigate)) return
         setPatientsError(error.message || 'Could not load patients.')
-      })
-      .finally(() => {
-        if (!cancelled) {
+      } finally {
+        if (!isCancelled()) {
           setIsLoadingPatients(false)
         }
-      })
+      }
 
+      await refreshAppointments(isCancelled)
+    },
+    [navigate, refreshAppointments],
+  )
+
+  useEffect(() => {
+    let cancelled = false
+    loadPatientsAndMeta(() => cancelled)
     refreshAllSlots()
-
     return () => {
       cancelled = true
     }
-  }, [refreshAllSlots, navigate])
+  }, [loadPatientsAndMeta, refreshAllSlots])
 
-  // Default to Today, or fall back to Tomorrow once Today's slots load with 0 open.
+  // Default to Today, or fall back to Tomorrow if Today has 0 open slots.
   useEffect(() => {
     if (hasCheckedDefaultDay.current || hasUserPickedTab.current) return
     if (!todayDate || !tomorrowDate) return
@@ -129,7 +162,7 @@ export default function BookAppointmentPage() {
 
     hasCheckedDefaultDay.current = true
     const hasOpenToday = todaySlots.some(
-      (slot) => !isSlotDisabled(slot, true),
+      (slot) => getEffectiveSlotStatus(slot) === 'open',
     )
     if (!hasOpenToday) {
       setActiveDayDate(tomorrowDate)
@@ -140,6 +173,22 @@ export default function BookAppointmentPage() {
     () => patients.find((patient) => patient.id === selectedPatientId) || null,
     [patients, selectedPatientId],
   )
+
+  // Block booking another appointment if the selected patient already has an active one.
+  // TODO: needs backend — enforce single active booking per patient inside POST /api/appointments.
+  const existingActiveAppt = useMemo(() => {
+    if (!selectedPatientId) return null
+    return (
+      activeAppointments.find((a) => a.patient_id === selectedPatientId) || null
+    )
+  }, [activeAppointments, selectedPatientId])
+
+  useEffect(() => {
+    setConfirmCancel(false)
+    setCancelError('')
+    setSelectedSlotId('')
+    setSubmitError('')
+  }, [selectedPatientId])
 
   const selectedSlotInfo = useMemo(() => {
     if (!selectedSlotId) return null
@@ -161,11 +210,16 @@ export default function BookAppointmentPage() {
   )
 
   const activeDaySlots = slotsByDate[activeDay.slot_date] || []
+  const activeDayGroups = useMemo(
+    () => groupSlotsByPeriod(activeDaySlots),
+    [activeDaySlots],
+  )
   const isActiveDayLoading = Boolean(slotsLoadingByDate[activeDay.slot_date])
   const activeDayError = slotsErrorByDate[activeDay.slot_date] || ''
 
   const canConfirm =
     Boolean(selectedPatient) &&
+    !existingActiveAppt &&
     Boolean(selectedSlotInfo) &&
     hasInfectiousSymptoms !== null &&
     !isSubmitting
@@ -177,37 +231,63 @@ export default function BookAppointmentPage() {
   }
 
   async function handleConfirmBooking() {
-    if (!canConfirm) return
+    if (!canConfirm || isSubmittingRef.current) return
 
+    isSubmittingRef.current = true
     setIsSubmitting(true)
     setSubmitError('')
 
     try {
       const { day, slot } = selectedSlotInfo
-      const result = await createAppointment({
-        clinic_id: slot.clinic_id,
+      await createAppointment({
         slot_id: slot.id,
         patient_id: selectedPatient.id,
         booking_type: day.isToday ? 'same_day' : 'scheduled',
         has_infectious_symptoms: hasInfectiousSymptoms,
       })
 
-      setBookingResult({
-        patientName: selectedPatient.fullName,
-        dayLabel: day.label,
-        slotDate: day.slot_date,
-        timeLabel: formatSlotTime(slot.start_time),
-        appointment: result.appointment,
-        queueToken: result.queue_token || null,
+      // Redirect straight to the single token page (no duplicate confirmation screen).
+      navigate('/my-token', {
+        replace: true,
+        state: {
+          selectedPatientId: selectedPatient.id,
+          justBooked: true,
+        },
       })
     } catch (error) {
+      if (handleUnauthorizedError(error, navigate)) return
       setSubmitError(
         error.message || 'Could not complete booking. Please try again.',
       )
-      setSelectedSlotId('')
-      refreshAllSlots()
+      if (error.status === 409) {
+        setSelectedSlotId('')
+        refreshAllSlots()
+        refreshAppointments()
+      }
     } finally {
+      isSubmittingRef.current = false
       setIsSubmitting(false)
+    }
+  }
+
+  async function handleCancelExistingAppointment() {
+    if (!existingActiveAppt?.id || isCancelling) return
+    setIsCancelling(true)
+    setCancelError('')
+
+    try {
+      await cancelAppointment(existingActiveAppt.id)
+      setConfirmCancel(false)
+      setSavedBanner('Appointment cancelled. You can now pick a new slot.')
+      await refreshAppointments()
+      refreshAllSlots()
+    } catch (error) {
+      if (handleUnauthorizedError(error, navigate)) return
+      setCancelError(
+        error.message || 'Could not cancel this appointment. Please try again.',
+      )
+    } finally {
+      setIsCancelling(false)
     }
   }
 
@@ -267,10 +347,14 @@ export default function BookAppointmentPage() {
           </div>
 
           <div className="book-header-title-row">
-            <h1 className="book-title">Book an appointment</h1>
-            <p className="book-subtitle">
-              Choose a patient, time slot, and quick symptom check.
-            </p>
+            <div>
+              <h1 className="book-title">Book an appointment</h1>
+              <p className="book-subtitle">
+                {/* TODO: needs backend — clinicName & doctorName on GET /api/slots */}
+                {clinicName ? `${clinicName} · ` : ''}
+                {doctorName}
+              </p>
+            </div>
           </div>
         </div>
       </header>
@@ -282,112 +366,144 @@ export default function BookAppointmentPage() {
           </div>
         )}
 
-        {bookingResult ? (
-          <section
-            aria-label="Booking confirmed"
-            className="book-confirmed-card"
-          >
-            <div className="book-confirmed-top">
-              <span className="book-confirmed-badge">Appointment booked</span>
-              <h2 className="book-title" style={{ marginTop: '0.625rem' }}>
-                {bookingResult.patientName}
-              </h2>
-              {bookingResult.queueToken?.token_code && (
-                <p className="book-confirmed-token">
-                  {bookingResult.queueToken.token_code}
-                </p>
-              )}
-              <p className="patient-card-meta" style={{ marginTop: '0.25rem' }}>
-                {bookingResult.queueToken?.token_code
-                  ? 'Your queue token'
-                  : 'Booking confirmed'}
-              </p>
-            </div>
-
-            <div className="patients-tear-line" aria-hidden="true">
-              <span className="patients-tear-notch patients-tear-notch-left" />
-              <div className="patients-tear-dashes" />
-              <span className="patients-tear-notch patients-tear-notch-right" />
-            </div>
-
-            <div className="book-confirmed-body">
-              <div className="book-summary-box">
-                <div className="book-summary-row">
-                  <span className="book-summary-label">Patient</span>
-                  <span className="book-summary-value">
-                    {bookingResult.patientName}
-                  </span>
-                </div>
-                <div className="book-summary-row">
-                  <span className="book-summary-label">Day</span>
-                  <span className="book-summary-value">
-                    {bookingResult.dayLabel} ({bookingResult.slotDate})
-                  </span>
-                </div>
-                <div className="book-summary-row">
-                  <span className="book-summary-label">Time</span>
-                  <span className="book-summary-value">
-                    {bookingResult.timeLabel}
-                  </span>
-                </div>
-                {bookingResult.queueToken?.lane && (
-                  <div className="book-summary-row">
-                    <span className="book-summary-label">Waiting lane</span>
-                    <span className="book-summary-value">
-                      {bookingResult.queueToken.lane === 'isolation'
-                        ? 'Isolation'
-                        : 'General'}
-                    </span>
-                  </div>
-                )}
-                {typeof bookingResult.queueToken?.estimated_wait_minutes ===
-                  'number' && (
-                  <div className="book-summary-row">
-                    <span className="book-summary-label">Est. wait</span>
-                    <span className="book-summary-value">
-                      ~{bookingResult.queueToken.estimated_wait_minutes} min
-                    </span>
-                  </div>
-                )}
+        <div className="book-workspace">
+          {/* Left column: Patient picker + either existing booking notice or 3-day slots */}
+          <div className="book-left-col">
+            <section
+              aria-label="Who is this visit for"
+              className="book-card book-patient-section"
+            >
+              <div className="book-section-head">
+                <h2 className="book-section-title">Who is this visit for?</h2>
+                <Link to="/patients/new" className="book-section-link">
+                  + Add patient
+                </Link>
               </div>
 
-              <Link to="/patients" className="patients-btn-primary">
-                Back to Family members
-              </Link>
-            </div>
-          </section>
-        ) : (
-          <div className="book-workspace">
-            {/* Left column on laptop: Patient picker + Day tabs + One slot grid */}
-            <div className="book-left-col">
-              <section
-                aria-label="Who is this visit for"
-                className="book-card book-patient-section"
-              >
-                <div className="book-section-head">
-                  <h2 className="book-section-title">Who is this visit for?</h2>
-                  <Link to="/patients/new" className="book-section-link">
-                    + Add patient
-                  </Link>
+              {isLoadingPatients ? (
+                <p className="patient-card-meta">Loading family members...</p>
+              ) : patientsError ? (
+                <div className="book-inline-error" role="alert">
+                  <p className="patients-alert-error">{patientsError}</p>
+                  <button
+                    type="button"
+                    className="patients-btn-outline"
+                    onClick={() => loadPatientsAndMeta()}
+                  >
+                    Retry
+                  </button>
                 </div>
+              ) : (
+                <div className="book-patient-row">
+                  <PatientPicker
+                    patients={patients}
+                    selectedPatientId={selectedPatientId}
+                    onSelect={(patient) => setSelectedPatientId(patient.id)}
+                  />
+                </div>
+              )}
+            </section>
 
-                {isLoadingPatients ? (
-                  <p className="patient-card-meta">Loading family members...</p>
-                ) : patientsError ? (
-                  <p className="patients-alert-error" role="alert">
-                    {patientsError}
+            {existingActiveAppt ? (
+              <section
+                aria-label="Active appointment already exists"
+                className="book-card book-slots-panel"
+              >
+                <div className="book-state-box">
+                  <span className="book-confirmed-badge">Already booked</span>
+                  <h2 className="book-section-title">
+                    {selectedPatient?.fullName} already has an active
+                    appointment
+                  </h2>
+                  <p className="book-state-text">
+                    Cancel this appointment first if you want to book a
+                    different slot.
                   </p>
-                ) : (
-                  <div className="book-patient-row">
-                    <PatientPicker
-                      patients={patients}
-                      selectedPatientId={selectedPatientId}
-                      onSelect={(patient) => setSelectedPatientId(patient.id)}
-                    />
-                  </div>
-                )}
-              </section>
 
+                  <div
+                    className="book-summary-box"
+                    style={{ width: '100%', maxWidth: '24rem' }}
+                  >
+                    {existingActiveAppt.token_code && (
+                      <div className="book-summary-row">
+                        <span className="book-summary-label">Token</span>
+                        <span className="book-summary-value">
+                          {existingActiveAppt.token_code}
+                        </span>
+                      </div>
+                    )}
+                    <div className="book-summary-row">
+                      <span className="book-summary-label">Day</span>
+                      <span className="book-summary-value">
+                        {formatDayLabel(existingActiveAppt.slot_date, todayDate)}
+                      </span>
+                    </div>
+                    <div className="book-summary-row">
+                      <span className="book-summary-label">Time</span>
+                      <span className="book-summary-value">
+                        {formatSlotRange(
+                          existingActiveAppt.start_time,
+                          existingActiveAppt.end_time,
+                        )}
+                      </span>
+                    </div>
+                    <div className="book-summary-row">
+                      <span className="book-summary-label">Status</span>
+                      <span className="book-summary-value book-capitalize">
+                        {String(
+                          existingActiveAppt.token_status ||
+                            existingActiveAppt.status,
+                        ).replace('_', ' ')}
+                      </span>
+                    </div>
+                  </div>
+
+                  {cancelError && (
+                    <p className="patients-alert-error" role="alert">
+                      {cancelError}
+                    </p>
+                  )}
+
+                  {confirmCancel ? (
+                    <div className="book-confirmed-actions" role="alert">
+                      <button
+                        type="button"
+                        className="patients-btn-outline"
+                        disabled={isCancelling}
+                        onClick={() => setConfirmCancel(false)}
+                      >
+                        Keep appointment
+                      </button>
+                      <button
+                        type="button"
+                        className="patients-btn-danger"
+                        disabled={isCancelling}
+                        onClick={handleCancelExistingAppointment}
+                      >
+                        {isCancelling ? 'Cancelling...' : 'Confirm cancel'}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="book-confirmed-actions">
+                      <Link
+                        to="/my-token"
+                        state={{ selectedPatientId: selectedPatient?.id }}
+                        className="patients-btn-primary"
+                      >
+                        My Token
+                      </Link>
+                      <button
+                        type="button"
+                        className="patients-btn-danger-outline"
+                        onClick={() => setConfirmCancel(true)}
+                      >
+                        Cancel appointment
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </section>
+            ) : (
               <section
                 aria-label="Available time slots"
                 className="book-card book-slots-panel"
@@ -404,7 +520,7 @@ export default function BookAppointmentPage() {
                       slotsLoadingByDate[day.slot_date],
                     )
                     const openCount = daySlots.filter(
-                      (slot) => !isSlotDisabled(slot, day.isToday),
+                      (slot) => getEffectiveSlotStatus(slot) === 'open',
                     ).length
                     const hasChosenSlotInDay =
                       selectedSlotInfo?.day.slot_date === day.slot_date
@@ -464,128 +580,156 @@ export default function BookAppointmentPage() {
                         Retry
                       </button>
                     </div>
-                  ) : activeDaySlots.length === 0 ? (
+                  ) : activeDayGroups.length === 0 ? (
                     <div className="book-state-box">
                       <p className="book-state-text">
                         No slots available for this day
                       </p>
                     </div>
                   ) : (
-                    activeDaySlots.map((slot) => {
-                      const disabled = isSlotDisabled(slot, activeDay.isToday)
-                      const isSelected = selectedSlotId === slot.id
-                      const remaining = getSlotCapacityRemaining(slot)
+                    activeDayGroups.map((group) => (
+                      <div key={group.key} className="book-period-group">
+                        <h3 className="book-period-heading">{group.label}</h3>
+                        <div className="book-period-slots">
+                          {group.slots.map((slot) => {
+                            const effectiveStatus = getEffectiveSlotStatus(slot)
+                            const disabled = effectiveStatus !== 'open'
+                            const isSelected = selectedSlotId === slot.id
+                            const availabilityLabel =
+                              getSlotAvailabilityLabel(slot)
 
-                      /* Note: schema.sql has no dedicated doctors table; doctor name is omitted unless provided by API. */
-                      return (
-                        <button
-                          key={slot.id}
-                          type="button"
-                          disabled={disabled}
-                          aria-pressed={isSelected}
-                          className={`book-slot-btn${
-                            isSelected ? ' is-selected' : ''
-                          }`}
-                          onClick={() => {
-                            setSelectedSlotId(slot.id)
-                            setSubmitError('')
-                          }}
-                        >
-                          <span className="book-slot-time">
-                            {formatSlotTime(slot.start_time)}
-                          </span>
-                          <span className="book-slot-cap">
-                            {slot.status === 'full' || remaining === 0
-                              ? 'Full'
-                              : disabled
-                                ? 'Unavailable'
-                                : `${remaining} left`}
-                          </span>
-                        </button>
-                      )
-                    })
+                            return (
+                              <button
+                                key={slot.id}
+                                type="button"
+                                disabled={disabled}
+                                aria-pressed={isSelected}
+                                className={`book-slot-btn${
+                                  isSelected ? ' is-selected' : ''
+                                }`}
+                                onClick={() => {
+                                  setSelectedSlotId(slot.id)
+                                  setSubmitError('')
+                                }}
+                              >
+                                <span className="book-slot-time">
+                                  {formatSlotTime(slot.start_time)}
+                                </span>
+                                <span className="book-slot-cap">
+                                  {availabilityLabel}
+                                </span>
+                              </button>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    ))
                   )}
                 </div>
               </section>
-            </div>
+            )}
+          </div>
 
-            {/* Right rail: symptom question, summary, and desktop Confirm */}
-            <aside
-              aria-label="Visit symptoms and booking summary"
-              className="book-card book-right-rail"
-            >
-              <div>
-                <p className="book-symptom-question">
-                  Do you have fever, cough or cold symptoms?
-                </p>
-                <p className="book-symptom-note">
-                  This helps the clinic keep waiting areas safe.
-                </p>
+          {/* Right rail: only show symptom/confirm controls when booking is allowed */}
+          {!existingActiveAppt && (
+            <>
+              <aside
+                aria-label="Visit symptoms and booking summary"
+                className="book-card book-right-rail"
+              >
+                <div>
+                  <p className="book-symptom-question">
+                    Do you have fever, cough or cold symptoms?
+                  </p>
+                  <p className="book-symptom-note">
+                    This helps the clinic keep waiting areas safe.
+                  </p>
 
-                <div
-                  className="book-symptom-toggle"
-                  role="group"
-                  aria-label="Fever, cough or cold symptoms"
-                >
+                  <div
+                    className="book-symptom-toggle"
+                    role="group"
+                    aria-label="Fever, cough or cold symptoms"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={hasInfectiousSymptoms === true}
+                      className={`book-symptom-btn${
+                        hasInfectiousSymptoms === true ? ' is-selected' : ''
+                      }`}
+                      onClick={() => setHasInfectiousSymptoms(true)}
+                    >
+                      Yes
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={hasInfectiousSymptoms === false}
+                      className={`book-symptom-btn${
+                        hasInfectiousSymptoms === false ? ' is-selected' : ''
+                      }`}
+                      onClick={() => setHasInfectiousSymptoms(false)}
+                    >
+                      No
+                    </button>
+                  </div>
+                </div>
+
+                <div className="book-summary-box">
+                  <div className="book-summary-row">
+                    <span className="book-summary-label">Patient</span>
+                    <span className="book-summary-value">
+                      {selectedPatient
+                        ? selectedPatient.fullName
+                        : 'Not selected'}
+                    </span>
+                  </div>
+                  <div className="book-summary-row">
+                    <span className="book-summary-label">Day &amp; time</span>
+                    <span className="book-summary-value">
+                      {selectedSlotInfo
+                        ? `${selectedSlotInfo.day.label}, ${formatSlotTime(
+                            selectedSlotInfo.slot.start_time,
+                          )}`
+                        : 'Not selected'}
+                    </span>
+                  </div>
+                  <div className="book-summary-row">
+                    <span className="book-summary-label">Symptoms</span>
+                    <span className="book-summary-value">
+                      {hasInfectiousSymptoms === null
+                        ? 'Required'
+                        : hasInfectiousSymptoms
+                          ? 'Yes'
+                          : 'No'}
+                    </span>
+                  </div>
+                </div>
+
+                {submitError && (
+                  <p className="patients-alert-error" role="alert">
+                    {submitError}
+                  </p>
+                )}
+
+                <div className="book-desktop-confirm">
                   <button
                     type="button"
-                    aria-pressed={hasInfectiousSymptoms === true}
-                    className={`book-symptom-btn${
-                      hasInfectiousSymptoms === true ? ' is-selected' : ''
-                    }`}
-                    onClick={() => setHasInfectiousSymptoms(true)}
+                    className="book-confirm-btn"
+                    disabled={!canConfirm}
+                    onClick={handleConfirmBooking}
                   >
-                    Yes
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={hasInfectiousSymptoms === false}
-                    className={`book-symptom-btn${
-                      hasInfectiousSymptoms === false ? ' is-selected' : ''
-                    }`}
-                    onClick={() => setHasInfectiousSymptoms(false)}
-                  >
-                    No
+                    {isSubmitting ? 'Confirming...' : 'Confirm'}
                   </button>
                 </div>
-              </div>
+              </aside>
 
-              <div className="book-summary-box">
-                <div className="book-summary-row">
-                  <span className="book-summary-label">Patient</span>
-                  <span className="book-summary-value">
-                    {selectedPatient ? selectedPatient.fullName : 'Not selected'}
-                  </span>
+              {/* Fixed bottom Confirm bar on phone */}
+              <div className="book-mobile-confirm-bar">
+                <div className="book-mobile-summary">
+                  <p className="book-mobile-summary-text">{mobileBarPrimary}</p>
+                  <p className="book-mobile-summary-sub">
+                    {mobileBarSecondary}
+                  </p>
                 </div>
-                <div className="book-summary-row">
-                  <span className="book-summary-label">Day &amp; time</span>
-                  <span className="book-summary-value">
-                    {selectedSlotInfo
-                      ? `${selectedSlotInfo.day.label}, ${formatSlotTime(
-                          selectedSlotInfo.slot.start_time,
-                        )}`
-                      : 'Not selected'}
-                  </span>
-                </div>
-                <div className="book-summary-row">
-                  <span className="book-summary-label">Symptoms</span>
-                  <span className="book-summary-value">
-                    {hasInfectiousSymptoms === null
-                      ? 'Not answered'
-                      : hasInfectiousSymptoms
-                        ? 'Yes'
-                        : 'No'}
-                  </span>
-                </div>
-              </div>
-
-              {submitError && (
-                <p className="patients-alert-error" role="alert">
-                  {submitError}
-                </p>
-              )}
-
-              <div className="book-desktop-confirm">
                 <button
                   type="button"
                   className="book-confirm-btn"
@@ -595,25 +739,9 @@ export default function BookAppointmentPage() {
                   {isSubmitting ? 'Confirming...' : 'Confirm'}
                 </button>
               </div>
-            </aside>
-
-            {/* Fixed bottom Confirm bar on phone */}
-            <div className="book-mobile-confirm-bar">
-              <div className="book-mobile-summary">
-                <p className="book-mobile-summary-text">{mobileBarPrimary}</p>
-                <p className="book-mobile-summary-sub">{mobileBarSecondary}</p>
-              </div>
-              <button
-                type="button"
-                className="book-confirm-btn"
-                disabled={!canConfirm}
-                onClick={handleConfirmBooking}
-              >
-                {isSubmitting ? 'Confirming...' : 'Confirm'}
-              </button>
-            </div>
-          </div>
-        )}
+            </>
+          )}
+        </div>
       </div>
     </main>
   )

@@ -4,6 +4,7 @@ import AuthFormField from '../components/AuthFormField'
 import AuthTicketLayout from '../components/AuthTicketLayout'
 import { saveAuthSession, signupRequest } from '../utils/authApi'
 import {
+  formatPhoneForApi,
   validateConsent,
   validateEmail,
   validateFullName,
@@ -77,7 +78,7 @@ export default function SignupPage() {
     try {
       const response = await signupRequest({
         fullName: formData.fullName.trim(),
-        phone: formData.phone.trim(),
+        phone: formatPhoneForApi(formData.phone),
         email: formData.email.trim(),
         password: formData.password,
         consent: formData.consent,

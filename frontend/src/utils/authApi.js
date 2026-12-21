@@ -65,19 +65,20 @@ export function getMeRequest(token) {
 
 export function saveAuthSession({ token, user, patient = null, clinicStaff = [] }) {
   if (!token || !user) return
-  localStorage.setItem(AUTH_TOKEN_KEY, token)
-  localStorage.setItem(
+  // Use sessionStorage so separate tabs (e.g. Patient vs Clinic Admin) stay isolated.
+  sessionStorage.setItem(AUTH_TOKEN_KEY, token)
+  sessionStorage.setItem(
     AUTH_SESSION_KEY,
     JSON.stringify({ user, patient, clinicStaff }),
   )
 }
 
 export function getAuthSession() {
-  const token = localStorage.getItem(AUTH_TOKEN_KEY)
+  const token = sessionStorage.getItem(AUTH_TOKEN_KEY)
   if (!token) return null
 
   try {
-    const rawSession = localStorage.getItem(AUTH_SESSION_KEY)
+    const rawSession = sessionStorage.getItem(AUTH_SESSION_KEY)
     const parsed = rawSession ? JSON.parse(rawSession) : {}
     return {
       token,
@@ -91,6 +92,9 @@ export function getAuthSession() {
 }
 
 export function clearAuthSession() {
+  sessionStorage.removeItem(AUTH_TOKEN_KEY)
+  sessionStorage.removeItem(AUTH_SESSION_KEY)
+  // Clean up any legacy shared localStorage keys from older builds.
   localStorage.removeItem(AUTH_TOKEN_KEY)
   localStorage.removeItem(AUTH_SESSION_KEY)
 }

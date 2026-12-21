@@ -1,13 +1,29 @@
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-const PHONE_DIGITS_PATTERN = /^\d{10,15}$/
+const INDIAN_MOBILE_PATTERN = /^\d{10}$/
+
+// TODO: confirm final format expected by backend & WhatsApp provider (e.g. +91XXXXXXXXXX vs 91XXXXXXXXXX vs XXXXXXXXXX)
+export function normalizeIndianMobile(value = '') {
+  const cleaned = String(value).trim().replace(/[\s\-().]/g, '')
+  if (cleaned.startsWith('+91')) {
+    return cleaned.slice(3)
+  }
+  const digitsOnly = cleaned.replace(/^\+/, '')
+  if (digitsOnly.length === 12 && digitsOnly.startsWith('91')) {
+    return digitsOnly.slice(2)
+  }
+  return digitsOnly
+}
+
+export function formatPhoneForApi(value = '') {
+  return normalizeIndianMobile(value)
+}
 
 export function isValidEmail(value) {
   return EMAIL_PATTERN.test(value.trim())
 }
 
 export function isValidPhone(value) {
-  const normalized = value.trim().replace(/[\s\-().+]/g, '')
-  return PHONE_DIGITS_PATTERN.test(normalized)
+  return INDIAN_MOBILE_PATTERN.test(normalizeIndianMobile(value))
 }
 
 export function validateFullName(value) {
@@ -27,7 +43,7 @@ export function validatePhone(value) {
     return 'Phone number is required.'
   }
   if (!isValidPhone(trimmed)) {
-    return 'Enter a valid phone number (10 to 15 digits).'
+    return 'Enter a valid 10-digit mobile number.'
   }
   return ''
 }

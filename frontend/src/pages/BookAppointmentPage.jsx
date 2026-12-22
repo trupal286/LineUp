@@ -45,9 +45,8 @@ export default function BookAppointmentPage() {
   const [patientsError, setPatientsError] = useState('')
   const [selectedPatientId, setSelectedPatientId] = useState(initialPatientId)
 
-  // TODO: needs backend — GET /api/slots does not return clinicName or doctorName.
   const [clinicName, setClinicName] = useState('')
-  const doctorName = DEFAULT_DOCTOR_NAME
+  const [doctorName, setDoctorName] = useState(DEFAULT_DOCTOR_NAME)
 
   const [activeDayDate, setActiveDayDate] = useState(todayDate)
   const hasUserPickedTab = useRef(false)
@@ -82,6 +81,14 @@ export default function BookAppointmentPage() {
 
     try {
       const list = await getSlots(slotDate)
+      const firstWithClinic = list.find((item) => item.clinic_name)
+      if (firstWithClinic?.clinic_name) {
+        setClinicName((prev) => prev || firstWithClinic.clinic_name)
+      }
+      const firstWithDoctor = list.find((item) => item.doctor_name)
+      if (firstWithDoctor?.doctor_name) {
+        setDoctorName(firstWithDoctor.doctor_name)
+      }
       setSlotsByDate((prev) => ({ ...prev, [slotDate]: list }))
     } catch (error) {
       setSlotsErrorByDate((prev) => ({

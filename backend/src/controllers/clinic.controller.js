@@ -1,6 +1,8 @@
 import { query, withTransaction } from '../config/db.js'
 import {
+  ensureSlotsForDateRange,
   formatSlotRow,
+  getClinicDoctors,
   getTodayIsoDate,
   isValidIsoDate,
   isValidUuid,
@@ -35,6 +37,12 @@ function formatHistoryStatus(status) {
 }
 
 async function fetchClinicDashboardState(db, clinic, targetDate) {
+  const doctors = await getClinicDoctors(clinic.id, db)
+  const primaryDoctor =
+    doctors.find((d) => d.staffRole === 'doctor')?.fullName ||
+    doctors[0]?.fullName ||
+    ''
+
   const tokensRes = await db.query(
     `SELECT qt.id,
             qt.slot_id,
@@ -56,11 +64,14 @@ async function fetchClinicDashboardState(db, clinic, targetDate) {
             a.booking_type,
             a.visit_reason,
             TO_CHAR(s.start_time, 'HH24:MI:SS') AS slot_start_time,
-            TO_CHAR(s.end_time, 'HH24:MI:SS') AS slot_end_time
+            TO_CHAR(s.end_time, 'HH24:MI:SS') AS slot_end_time,
+            su.full_name AS slot_doctor_name
      FROM public.queue_tokens qt
      JOIN public.patients p ON p.id = qt.patient_id
      JOIN public.appointments a ON a.id = qt.appointment_id
      JOIN public.slots s ON s.id = qt.slot_id
+     LEFT JOIN public.clinic_staff cs ON cs.id = s.staff_id
+     LEFT JOIN public.users su ON su.id = cs.user_id
      WHERE qt.clinic_id = $1
        AND s.slot_date = $2::date
        AND qt.status <> 'cancelled'
@@ -83,6 +94,8 @@ async function fetchClinicDashboardState(db, clinic, targetDate) {
       currentPatient = {
         id: row.id,
         slotId: row.slot_id,
+        slotStartTime: row.slot_start_time,
+        slotEndTime: row.slot_end_time,
         appointmentId: row.appointment_id,
         tokenCode: row.token_code,
         tokenNumber: row.token_number,
@@ -128,6 +141,8 @@ async function fetchClinicDashboardState(db, clinic, targetDate) {
   const waitingList = waitingRows.map((row, index) => ({
     id: row.id,
     slotId: row.slot_id,
+    slotStartTime: row.slot_start_time,
+    slotEndTime: row.slot_end_time,
     appointmentId: row.appointment_id,
     tokenCode: row.token_code,
     tokenNumber: row.token_number,
@@ -157,7 +172,7 @@ async function fetchClinicDashboardState(db, clinic, targetDate) {
     slotId: row.slot_id,
     tokenCode: row.token_code,
     patientName: row.patient_name,
-    doctor: clinic.name,
+    doctor: row.slot_doctor_name || primaryDoctor || clinic.name,
     time: formatTimeLabel(
       row.consultation_ended_at || row.called_at || row.issued_at,
     ),
@@ -169,6 +184,8 @@ async function fetchClinicDashboardState(db, clinic, targetDate) {
   return {
     clinicId: clinic.id,
     clinicName: clinic.name,
+    doctorName: primaryDoctor,
+    doctors,
     avgMinutesPerPatient: avgMinutes,
     onlineBookingEnabled: clinic.online_booking_enabled,
     onBreak: clinic.on_break,
@@ -475,6 +492,10 @@ export async function issueWalkInToken(req, res, next) {
       ? body.priority
       : 'normal'
     const hasInfectiousSymptoms = Boolean(body.hasInfectiousSymptoms)
+    const messagingConsent =
+      typeof body.messagingConsent === 'boolean'
+        ? body.messagingConsent
+        : Boolean(rawMobile)
     const targetDate = getTodayIsoDate()
 
     const outcome = await withTransaction(async (client) => {
@@ -488,7 +509,7 @@ export async function issueWalkInToken(req, res, next) {
          )
          VALUES (NULL, $1, $2, $3, $4)
          RETURNING *`,
-        [staffClinic.id, name, phone, Boolean(rawMobile)],
+        [staffClinic.id, name, phone, messagingConsent],
       )
       const patient = patientRes.rows[0]
 
@@ -778,17 +799,24 @@ export async function listClinicSlots(req, res, next) {
       toDate = end.toISOString().slice(0, 10)
     }
 
+    await ensureSlotsForDateRange(staffClinic.id, fromDate, toDate)
+
     const result = await query(
-      `SELECT id, clinic_id, template_id, staff_id,
-              TO_CHAR(slot_date, 'YYYY-MM-DD') AS slot_date_str,
-              TO_CHAR(start_time, 'HH24:MI:SS') AS start_time_str,
-              TO_CHAR(end_time, 'HH24:MI:SS') AS end_time_str,
-              max_patients, overflow_count, booked_count,
-              last_token_number, status, created_at
-       FROM public.slots
-       WHERE clinic_id = $1
-         AND slot_date BETWEEN $2::date AND $3::date
-       ORDER BY slot_date ASC, start_time ASC`,
+      `SELECT s.id, s.clinic_id, s.template_id, s.staff_id,
+              TO_CHAR(s.slot_date, 'YYYY-MM-DD') AS slot_date_str,
+              TO_CHAR(s.start_time, 'HH24:MI:SS') AS start_time_str,
+              TO_CHAR(s.end_time, 'HH24:MI:SS') AS end_time_str,
+              s.max_patients, s.overflow_count, s.booked_count,
+              s.last_token_number, s.status, s.created_at,
+              st.slot_label,
+              u.full_name AS staff_name
+       FROM public.slots s
+       LEFT JOIN public.slot_templates st ON st.id = s.template_id
+       LEFT JOIN public.clinic_staff cs ON cs.id = s.staff_id
+       LEFT JOIN public.users u ON u.id = cs.user_id
+       WHERE s.clinic_id = $1
+         AND s.slot_date BETWEEN $2::date AND $3::date
+       ORDER BY s.slot_date ASC, s.start_time ASC`,
       [staffClinic.id, fromDate, toDate],
     )
 
@@ -833,6 +861,20 @@ export async function createClinicSlot(req, res, next) {
       return res
         .status(400)
         .json({ message: 'max_patients must be a positive integer.' })
+    }
+
+    const dayCountRes = await query(
+      `SELECT COUNT(*)::int AS cnt
+       FROM public.slots
+       WHERE clinic_id = $1
+         AND slot_date = $2::date
+         AND status <> 'cancelled'`,
+      [staffClinic.id, slotDate.trim()],
+    )
+    if ((dayCountRes.rows[0]?.cnt || 0) >= 7) {
+      return res.status(409).json({
+        message: 'Maximum 7 active slots per day allowed.',
+      })
     }
 
     const insertRes = await query(

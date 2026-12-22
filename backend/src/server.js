@@ -24,6 +24,10 @@ const server = app.listen(PORT, () => {
   initializeDatabase()
 })
 
+// Keep HTTP keep-alive longer than Vite's proxy idle reuse window to avoid ECONNRESET.
+server.keepAliveTimeout = 65000
+server.headersTimeout = 66000
+
 const shutdown = async () => {
   server.close(async () => {
     await pool.end()

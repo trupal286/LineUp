@@ -41,7 +41,7 @@ CREATE TABLE public.clinics (
     address                   TEXT         NOT NULL,
     qr_join_slug              VARCHAR(64)  NOT NULL UNIQUE,
     default_consult_minutes   INT          NOT NULL DEFAULT 15 CHECK (default_consult_minutes > 0),
-    cancel_cutoff_minutes     INT          NOT NULL DEFAULT 60,
+    cancel_cutoff_minutes     INT          NOT NULL DEFAULT 30,
     no_show_grace_minutes     INT          NOT NULL DEFAULT 10,
     notify_when_patients_left INT          NOT NULL DEFAULT 3,
     is_active                 BOOLEAN      NOT NULL DEFAULT TRUE,

@@ -153,7 +153,7 @@ export default function MyTokenPage() {
 
       try {
         const [myTokenRes, apptsRes, patientsRes] = await Promise.all([
-          getMyToken(),
+          getMyToken(selectedPatientId ? { patientId: selectedPatientId } : {}),
           getAppointments(),
           getPatients(),
         ])
@@ -193,7 +193,7 @@ export default function MyTokenPage() {
         }
       }
     },
-    [navigate],
+    [navigate, selectedPatientId],
   )
 
   useEffect(() => {
@@ -230,7 +230,6 @@ export default function MyTokenPage() {
     return patients.filter((p) => activeIds.has(p.id))
   }, [patients, activeAppointments, tokenData])
 
-  // TODO: needs backend — GET /api/tokens/my?patientId=<uuid> for live position of other family members.
   const isPrimarySelected =
     Boolean(tokenData?.hasToken) &&
     (!selectedPatientId || tokenData?.token?.patientId === selectedPatientId)

@@ -123,7 +123,7 @@ export async function resolveStaffClinic(userId, requestedClinicId = null) {
 
 export function formatSlotRow(row) {
   if (!row) return null
-  return {
+  const formatted = {
     id: row.id,
     clinic_id: row.clinic_id,
     template_id: row.template_id,
@@ -137,6 +137,76 @@ export function formatSlotRow(row) {
     last_token_number: row.last_token_number,
     status: row.status,
     created_at: row.created_at,
+  }
+  if (row.clinic_name !== undefined) formatted.clinic_name = row.clinic_name
+  if (row.slot_label !== undefined) formatted.slot_label = row.slot_label || ''
+  if (row.staff_name !== undefined) {
+    formatted.staff_name = row.staff_name || ''
+  }
+  if (row.doctor_name !== undefined || row.staff_name !== undefined) {
+    formatted.doctor_name = row.doctor_name || row.staff_name || ''
+  }
+  return formatted
+}
+
+export async function getClinicDoctors(clinicId, db = { query }) {
+  const res = await db.query(
+    `SELECT cs.id, cs.staff_role, u.full_name
+     FROM public.clinic_staff cs
+     JOIN public.users u ON u.id = cs.user_id
+     WHERE cs.clinic_id = $1
+       AND cs.is_active = TRUE
+       AND u.is_active = TRUE
+     ORDER BY CASE cs.staff_role
+                WHEN 'doctor' THEN 0
+                WHEN 'admin' THEN 1
+                ELSE 2
+              END,
+              cs.created_at ASC`,
+    [clinicId],
+  )
+  return res.rows.map((row) => ({
+    id: row.id,
+    staffRole: row.staff_role,
+    fullName: row.full_name,
+  }))
+}
+
+export async function ensureSlotsForDateRange(clinicId, fromDate, toDate) {
+  const today = getTodayIsoDate()
+  const maxAuto = new Date(`${today}T00:00:00Z`)
+  maxAuto.setUTCDate(maxAuto.getUTCDate() + 30)
+  const maxAutoIso = maxAuto.toISOString().slice(0, 10)
+
+  const genFrom = fromDate > today ? fromDate : today
+  const genTo = toDate < maxAutoIso ? toDate : maxAutoIso
+  if (genFrom > genTo) return
+
+  const existingRes = await query(
+    `SELECT DISTINCT TO_CHAR(slot_date, 'YYYY-MM-DD') AS slot_date
+     FROM public.slots
+     WHERE clinic_id = $1
+       AND slot_date BETWEEN $2::date AND $3::date`,
+    [clinicId, genFrom, genTo],
+  )
+  const existingDates = new Set(existingRes.rows.map((r) => r.slot_date))
+
+  const cur = new Date(`${genFrom}T00:00:00Z`)
+  const end = new Date(`${genTo}T00:00:00Z`)
+  let hasMissing = false
+  while (cur <= end) {
+    if (!existingDates.has(cur.toISOString().slice(0, 10))) {
+      hasMissing = true
+      break
+    }
+    cur.setUTCDate(cur.getUTCDate() + 1)
+  }
+
+  if (hasMissing) {
+    await query(`SELECT public.generate_slots($1::date, $2::date)`, [
+      genFrom,
+      genTo,
+    ])
   }
 }
 

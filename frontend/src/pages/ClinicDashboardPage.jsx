@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
+  callNextPatient,
   createWalkIn,
+  finishCurrentPatient,
   getClinicAppointments,
   getClinicDashboard,
   getClinicSlots,
+  markNoShow,
+  updateClinicSettings,
 } from '../api/clinic'
 import ClinicBookingSlots from '../components/ClinicBookingSlots'
 import { DEFAULT_DOCTOR_NAME } from '../config/clinicDefaults'
@@ -100,11 +104,31 @@ export default function ClinicDashboardPage() {
   const [isIssuingWalkIn, setIsIssuingWalkIn] = useState(false)
   const isSubmittingWalkInRef = useRef(false)
 
+  const [isQueueActionLoading, setIsQueueActionLoading] = useState(false)
+  const [queueActionError, setQueueActionError] = useState('')
+
+  const [breakMessageDraft, setBreakMessageDraft] = useState('')
+  const [isSavingSettings, setIsSavingSettings] = useState(false)
+  const [settingsError, setSettingsError] = useState('')
+  const [settingsSaved, setSettingsSaved] = useState('')
+
   useEffect(() => {
     if (!walkInSuccess) return undefined
     const timer = setTimeout(() => setWalkInSuccess(''), 5000)
     return () => clearTimeout(timer)
   }, [walkInSuccess])
+
+  useEffect(() => {
+    if (!settingsSaved) return undefined
+    const timer = setTimeout(() => setSettingsSaved(''), 3000)
+    return () => clearTimeout(timer)
+  }, [settingsSaved])
+
+  useEffect(() => {
+    if (typeof queue?.breakMessage === 'string') {
+      setBreakMessageDraft(queue.breakMessage)
+    }
+  }, [queue?.breakMessage])
 
   const loadDashboard = useCallback(
     async ({ silent = false, isCancelled = () => false } = {}) => {
@@ -169,7 +193,10 @@ export default function ClinicDashboardPage() {
   const loadClinicAppointments = useCallback(
     async ({ isCancelled = () => false } = {}) => {
       try {
-        const list = await getClinicAppointments()
+        const list = await getClinicAppointments({
+          from: todayIso,
+          to: endDateIso,
+        })
         if (!isCancelled()) {
           setClinicAppointments(list)
         }
@@ -178,7 +205,7 @@ export default function ClinicDashboardPage() {
         handleUnauthorizedError(error, navigate)
       }
     },
-    [navigate],
+    [navigate, todayIso, endDateIso],
   )
 
   useEffect(() => {
@@ -202,10 +229,55 @@ export default function ClinicDashboardPage() {
     true,
   )
 
-  // TODO: wire to API — POST /api/clinic/queue/call-next
-  // TODO: wire to API — POST /api/clinic/queue/no-show
-  // TODO: wire to API — POST /api/clinic/queue/finish
-  // TODO: wire to API — PATCH /api/clinic/settings
+  async function handleQueueAction(actionFn) {
+    if (isQueueActionLoading) return
+    setIsQueueActionLoading(true)
+    setQueueActionError('')
+    try {
+      const updatedDashboard = await actionFn({ date: todayIso })
+      setQueue(updatedDashboard)
+      await Promise.all([
+        loadSlots({ silent: true }),
+        loadClinicAppointments(),
+      ])
+    } catch (error) {
+      if (handleUnauthorizedError(error, navigate)) return
+      setQueueActionError(
+        error.message || 'Unable to update queue state. Please try again.',
+      )
+    } finally {
+      setIsQueueActionLoading(false)
+    }
+  }
+
+  async function handleUpdateSettings(patch, feedbackText = 'Saved') {
+    if (isSavingSettings) return
+    setIsSavingSettings(true)
+    setSettingsError('')
+    setSettingsSaved('')
+    try {
+      const updated = await updateClinicSettings(patch)
+      setQueue((prev) =>
+        prev
+          ? {
+              ...prev,
+              onlineBookingEnabled: updated.onlineBookingEnabled,
+              onBreak: updated.onBreak,
+              breakMessage: updated.breakMessage,
+              avgMinutesPerPatient: updated.avgMinutesPerPatient,
+            }
+          : prev,
+      )
+      setSettingsSaved(feedbackText)
+    } catch (error) {
+      if (handleUnauthorizedError(error, navigate)) return
+      setSettingsError(
+        error.message || 'Unable to update clinic settings. Please try again.',
+      )
+    } finally {
+      setIsSavingSettings(false)
+    }
+  }
 
   async function handleWalkInSubmit(event) {
     event.preventDefault()
@@ -672,34 +744,44 @@ export default function ClinicDashboardPage() {
                     )}
                   </div>
 
-                  {/* TODO: wire to API — call-next, no-show, finish endpoints */}
                   <div className="clinic-action-row">
                     <button
                       type="button"
                       className="clinic-btn-primary"
-                      disabled
-                      title="Coming soon"
+                      disabled={
+                        isQueueActionLoading ||
+                        (!queue.currentPatient && queue.waitingList.length === 0)
+                      }
+                      onClick={() => handleQueueAction(callNextPatient)}
                     >
-                      Call next
+                      {isQueueActionLoading ? 'Updating...' : 'Call next'}
                     </button>
                     <button
                       type="button"
                       className="clinic-btn-outline"
-                      disabled
-                      title="Coming soon"
+                      disabled={isQueueActionLoading || !queue.currentPatient}
+                      onClick={() => handleQueueAction(markNoShow)}
                     >
                       No-show
                     </button>
                     <button
                       type="button"
                       className="clinic-btn-ghost"
-                      disabled
-                      title="Coming soon"
+                      disabled={isQueueActionLoading || !queue.currentPatient}
+                      onClick={() => handleQueueAction(finishCurrentPatient)}
                     >
                       Finish
                     </button>
-                    <span className="clinic-coming-soon-note">Coming soon</span>
                   </div>
+                  {queueActionError && (
+                    <p
+                      className="clinic-field-error"
+                      style={{ marginTop: '0.5rem' }}
+                      role="alert"
+                    >
+                      {queueActionError}
+                    </p>
+                  )}
                 </section>
 
                 <section aria-label="Waiting queue" className="clinic-card">
@@ -720,12 +802,12 @@ export default function ClinicDashboardPage() {
                     <ul className="clinic-queue-list">
                       {queue.waitingList.map((item, index) => {
                         const matchedSlot = slotById[item.slotId]
-                        // TODO: needs backend — waitingList[] omits slot_start_time / slot_end_time (joined via slotId here)
-                        const slotTimeText = matchedSlot
-                          ? formatSlotRange(
-                              matchedSlot.start_time,
-                              matchedSlot.end_time,
-                            )
+                        const slotStart =
+                          item.slotStartTime || matchedSlot?.start_time || ''
+                        const slotEnd =
+                          item.slotEndTime || matchedSlot?.end_time || ''
+                        const slotTimeText = slotStart
+                          ? formatSlotRange(slotStart, slotEnd)
                           : ''
                         return (
                           <li key={item.id} className="clinic-queue-item">
@@ -1083,10 +1165,13 @@ export default function ClinicDashboardPage() {
                 <section aria-label="Queue controls" className="clinic-card">
                   <div className="clinic-card-head">
                     <h2 className="clinic-item-name">Queue controls</h2>
-                    <span className="clinic-coming-soon-note">Coming soon</span>
+                    {settingsSaved && (
+                      <span className="clinic-meta-text" role="status">
+                        {settingsSaved}
+                      </span>
+                    )}
                   </div>
 
-                  {/* TODO: wire to API — PATCH /api/clinic/settings */}
                   <div className="clinic-control-list">
                     <div className="clinic-control-row">
                       <div>
@@ -1103,8 +1188,17 @@ export default function ClinicDashboardPage() {
                         className={`clinic-switch${
                           queue.onlineBookingEnabled ? ' is-on' : ''
                         }`}
-                        disabled
-                        title="Coming soon"
+                        disabled={isSavingSettings}
+                        onClick={() =>
+                          handleUpdateSettings(
+                            {
+                              onlineBookingEnabled: !queue.onlineBookingEnabled,
+                            },
+                            !queue.onlineBookingEnabled
+                              ? 'Online booking enabled'
+                              : 'Online booking paused',
+                          )
+                        }
                       >
                         <span className="clinic-switch-thumb" />
                       </button>
@@ -1123,27 +1217,55 @@ export default function ClinicDashboardPage() {
                         aria-checked={queue.onBreak}
                         aria-label="Toggle doctor on a break"
                         className={`clinic-switch${queue.onBreak ? ' is-on' : ''}`}
-                        disabled
-                        title="Coming soon"
+                        disabled={isSavingSettings}
+                        onClick={() =>
+                          handleUpdateSettings(
+                            { onBreak: !queue.onBreak },
+                            !queue.onBreak ? 'Break enabled' : 'Break ended',
+                          )
+                        }
                       >
                         <span className="clinic-switch-thumb" />
                       </button>
                     </div>
 
-                    <div className="clinic-field">
+                    <form
+                      className="clinic-field"
+                      onSubmit={(e) => {
+                        e.preventDefault()
+                        handleUpdateSettings(
+                          { breakMessage: breakMessageDraft.trim() },
+                          'Break message saved',
+                        )
+                      }}
+                    >
                       <label htmlFor="break-message" className="clinic-label">
                         Break notice message
                       </label>
-                      <input
-                        id="break-message"
-                        type="text"
-                        className="clinic-input"
-                        value={queue.breakMessage}
-                        readOnly
-                        disabled
-                        title="Coming soon"
-                      />
-                    </div>
+                      <div style={{ display: 'flex', gap: '0.5rem' }}>
+                        <input
+                          id="break-message"
+                          type="text"
+                          className="clinic-input"
+                          value={breakMessageDraft}
+                          disabled={isSavingSettings}
+                          onChange={(e) => setBreakMessageDraft(e.target.value)}
+                        />
+                        <button
+                          type="submit"
+                          className="clinic-btn-outline"
+                          disabled={isSavingSettings}
+                        >
+                          Save
+                        </button>
+                      </div>
+                    </form>
+
+                    {settingsError && (
+                      <p className="clinic-field-error" role="alert">
+                        {settingsError}
+                      </p>
+                    )}
                   </div>
                 </section>
               </div>

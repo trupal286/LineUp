@@ -61,10 +61,20 @@ async function request(path, options = {}) {
 
 /**
  * GET /api/tokens/my
- * TODO: needs backend — add optional ?patientId=<uuid> query support (currently LIMIT 1 per user_id).
+ * Optional: { patientId, tokenId }
  */
-export async function getMyToken() {
-  const data = await request('/api/tokens/my', { method: 'GET' })
+export async function getMyToken({ patientId, tokenId } = {}) {
+  const params = new URLSearchParams()
+  if (typeof patientId === 'string' && patientId.trim() !== '') {
+    params.set('patientId', patientId.trim())
+  }
+  if (typeof tokenId === 'string' && tokenId.trim() !== '') {
+    params.set('tokenId', tokenId.trim())
+  }
+  const qs = params.toString()
+  const path = qs ? `/api/tokens/my?${qs}` : '/api/tokens/my'
+
+  const data = await request(path, { method: 'GET' })
   return {
     hasToken: Boolean(data?.hasToken),
     yourToken: data?.yourToken || null,

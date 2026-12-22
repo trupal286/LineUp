@@ -52,39 +52,3 @@ CREATE INDEX IF NOT EXISTS idx_notifications_follow_up_id     ON public.notifica
 CREATE INDEX IF NOT EXISTS idx_payments_clinic_id             ON public.payments(clinic_id);
 CREATE INDEX IF NOT EXISTS idx_payments_appointment_id        ON public.payments(appointment_id);
 CREATE INDEX IF NOT EXISTS idx_payments_patient_id            ON public.payments(patient_id);
-
--- 5. Seed default clinic + weekly slot templates + next 14 days of slots (idempotent)
-INSERT INTO public.clinics (name, phone, address, qr_join_slug, default_consult_minutes)
-SELECT 'LineUp Care Clinic', '+91 98200 11223', 'CG Road, Ahmedabad', 'lineup-care-clinic', 7
-WHERE NOT EXISTS (SELECT 1 FROM public.clinics);
-
-WITH target_clinic AS (
-    SELECT id FROM public.clinics WHERE qr_join_slug = 'lineup-care-clinic' LIMIT 1
-),
-windows(start_time, end_time, max_patients, slot_label) AS (
-    VALUES
-        ('09:00:00'::time, '09:30:00'::time, 8, '09:00 AM'),
-        ('10:30:00'::time, '11:00:00'::time, 8, '10:30 AM'),
-        ('11:30:00'::time, '12:00:00'::time, 8, '11:30 AM'),
-        ('14:00:00'::time, '14:30:00'::time, 8, '02:00 PM'),
-        ('15:30:00'::time, '16:00:00'::time, 8, '03:30 PM'),
-        ('17:00:00'::time, '17:30:00'::time, 8, '05:00 PM'),
-        ('18:30:00'::time, '19:00:00'::time, 8, '06:30 PM')
-),
-days(day_of_week) AS (
-    SELECT generate_series(0, 6)::smallint
-)
-INSERT INTO public.slot_templates (clinic_id, day_of_week, start_time, end_time, max_patients, slot_label)
-SELECT tc.id, d.day_of_week, w.start_time, w.end_time, w.max_patients, w.slot_label
-FROM target_clinic tc
-CROSS JOIN days d
-CROSS JOIN windows w
-WHERE NOT EXISTS (
-    SELECT 1 FROM public.slot_templates st
-    WHERE st.clinic_id = tc.id
-      AND st.day_of_week = d.day_of_week
-      AND st.start_time = w.start_time
-      AND st.end_time = w.end_time
-);
-
-SELECT public.generate_slots(CURRENT_DATE, (CURRENT_DATE + 14)::date);

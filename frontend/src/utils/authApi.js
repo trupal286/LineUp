@@ -2,12 +2,43 @@ const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
 const AUTH_TOKEN_KEY = 'lineup_auth_token'
 const AUTH_SESSION_KEY = 'lineup_auth_session'
 
+async function fetchWithRetry(url, fetchOptions) {
+  const maxAttempts = 2
+  let lastNetworkError = null
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      const response = await fetch(url, fetchOptions)
+      const isProxyTransient =
+        response.status === 502 ||
+        response.status === 503 ||
+        response.status === 504 ||
+        (response.status === 500 &&
+          !response.headers.get('content-type')?.includes('application/json'))
+
+      if (isProxyTransient && attempt < maxAttempts) {
+        await new Promise((resolve) => setTimeout(resolve, 250))
+        continue
+      }
+
+      return response
+    } catch (err) {
+      lastNetworkError = err
+      if (attempt < maxAttempts) {
+        await new Promise((resolve) => setTimeout(resolve, 250))
+      }
+    }
+  }
+
+  throw lastNetworkError
+}
+
 async function request(path, options = {}) {
   const { headers = {}, ...rest } = options
   let response
 
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
+    response = await fetchWithRetry(`${API_BASE_URL}${path}`, {
       headers: {
         'Content-Type': 'application/json',
         ...headers,

@@ -70,6 +70,8 @@ function normalizeQueuePatient(item) {
   return {
     id: item.id,
     slotId: item.slotId || '',
+    slotStartTime: item.slotStartTime || '',
+    slotEndTime: item.slotEndTime || '',
     appointmentId: item.appointmentId || '',
     tokenCode: item.tokenCode || '—',
     tokenNumber: item.tokenNumber ?? null,
@@ -92,7 +94,6 @@ function normalizeHistoryRow(item) {
     slotId: item.slotId || '',
     tokenCode: item.tokenCode || '—',
     patientName: item.patientName || '',
-    // TODO: needs backend — backend currently sets earlierToday[].doctor to clinic.name
     doctor: item.doctor || '',
     time: item.time || '',
     type: item.type || 'Online',
@@ -211,10 +212,23 @@ export async function getClinicSlots({ from, to } = {}) {
 
 /**
  * GET /api/appointments (staff-scoped)
- * TODO: needs backend — add date-range filtering (currently LIMIT 100 across all dates).
  */
-export async function getClinicAppointments() {
-  const data = await request('/api/appointments', { method: 'GET' })
+export async function getClinicAppointments({ date, from, to } = {}) {
+  const params = new URLSearchParams()
+  if (typeof date === 'string' && date.trim() !== '') {
+    params.set('date', date.trim())
+  } else {
+    if (typeof from === 'string' && from.trim() !== '') {
+      params.set('from', from.trim())
+    }
+    if (typeof to === 'string' && to.trim() !== '') {
+      params.set('to', to.trim())
+    }
+  }
+  const qs = params.toString()
+  const path = qs ? `/api/appointments?${qs}` : '/api/appointments'
+
+  const data = await request(path, { method: 'GET' })
   if (!Array.isArray(data)) return []
   return data
     .map(normalizeClinicAppointment)
@@ -291,7 +305,6 @@ export async function createWalkIn({
       ? priority
       : 'normal',
     hasInfectiousSymptoms: Boolean(hasInfectiousSymptoms),
-    // TODO: backend currently derives consent from the mobile number
     messagingConsent: Boolean(messagingConsent),
   }
   if (slotId) {
@@ -312,7 +325,67 @@ export async function createWalkIn({
   }
 }
 
-// TODO: wire to API — POST /api/clinic/queue/call-next
-// TODO: wire to API — POST /api/clinic/queue/no-show
-// TODO: wire to API — POST /api/clinic/queue/finish
-// TODO: wire to API — PATCH /api/clinic/settings
+/**
+ * POST /api/clinic/queue/call-next
+ */
+export async function callNextPatient({ date } = {}) {
+  const body = date ? { date } : {}
+  const data = await request('/api/clinic/queue/call-next', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+  return adaptClinicDashboard(data)
+}
+
+/**
+ * POST /api/clinic/queue/no-show
+ */
+export async function markNoShow({ date } = {}) {
+  const body = date ? { date } : {}
+  const data = await request('/api/clinic/queue/no-show', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+  return adaptClinicDashboard(data)
+}
+
+/**
+ * POST /api/clinic/queue/finish
+ */
+export async function finishCurrentPatient({ date } = {}) {
+  const body = date ? { date } : {}
+  const data = await request('/api/clinic/queue/finish', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+  return adaptClinicDashboard(data)
+}
+
+/**
+ * PATCH /api/clinic/settings
+ */
+export async function updateClinicSettings({
+  onlineBookingEnabled,
+  onBreak,
+  breakMessage,
+  defaultConsultMinutes,
+} = {}) {
+  const body = {}
+  if (typeof onlineBookingEnabled === 'boolean') {
+    body.onlineBookingEnabled = onlineBookingEnabled
+  }
+  if (typeof onBreak === 'boolean') {
+    body.onBreak = onBreak
+  }
+  if (typeof breakMessage === 'string') {
+    body.breakMessage = breakMessage
+  }
+  if (defaultConsultMinutes !== undefined) {
+    body.defaultConsultMinutes = defaultConsultMinutes
+  }
+
+  return request('/api/clinic/settings', {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+  })
+}

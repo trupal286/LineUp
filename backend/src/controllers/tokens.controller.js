@@ -15,10 +15,33 @@ function createHttpError(status, message) {
 
 /**
  * GET /api/tokens/my
+ * Optional: ?patientId=<uuid> or ?tokenId=<uuid>
  * Returns the authenticated patient's active live queue token and position.
  */
 export async function getMyToken(req, res, next) {
   try {
+    const { patientId, tokenId } = req.query
+    if (patientId !== undefined && patientId !== '' && !isValidUuid(patientId)) {
+      return res.status(400).json({ message: 'Invalid patientId.' })
+    }
+    if (tokenId !== undefined && tokenId !== '' && !isValidUuid(tokenId)) {
+      return res.status(400).json({ message: 'Invalid tokenId.' })
+    }
+
+    const params = [req.auth.sub]
+    const filters = [
+      `p.user_id = $1`,
+      `qt.status IN ('booked', 'waiting', 'called', 'in_consultation')`,
+    ]
+    if (patientId) {
+      params.push(patientId.trim())
+      filters.push(`qt.patient_id = $${params.length}`)
+    }
+    if (tokenId) {
+      params.push(tokenId.trim())
+      filters.push(`qt.id = $${params.length}`)
+    }
+
     const tokenRes = await query(
       `SELECT qt.*,
               p.full_name AS patient_name,
@@ -33,11 +56,13 @@ export async function getMyToken(req, res, next) {
        JOIN public.patients p ON p.id = qt.patient_id
        JOIN public.clinics c ON c.id = qt.clinic_id
        JOIN public.slots s ON s.id = qt.slot_id
-       WHERE p.user_id = $1
-         AND qt.status IN ('booked', 'waiting', 'called', 'in_consultation')
-       ORDER BY s.slot_date ASC, s.start_time ASC, qt.issued_at DESC
+       WHERE ${filters.join(' AND ')}
+       ORDER BY CASE WHEN s.slot_date >= CURRENT_DATE THEN 0 ELSE 1 END,
+                s.slot_date ASC,
+                s.start_time ASC,
+                qt.issued_at DESC
        LIMIT 1`,
-      [req.auth.sub],
+      params,
     )
 
     const token = tokenRes.rows[0]

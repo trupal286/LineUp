@@ -3,6 +3,7 @@ import {
   CLINIC_ROLES,
   computeAgeYears,
   formatSlotRow,
+  isValidIsoDate,
   isValidUuid,
   resolveStaffClinic,
 } from '../utils/clinic.js'
@@ -28,6 +29,25 @@ export async function listAppointments(req, res, next) {
           .json({ message: 'No active clinic membership found.' })
       }
 
+      const params = [staffClinic.id]
+      const dateConditions = []
+      if (isValidIsoDate(req.query.date)) {
+        params.push(req.query.date.trim())
+        dateConditions.push(`s.slot_date = $${params.length}::date`)
+      } else {
+        if (isValidIsoDate(req.query.from)) {
+          params.push(req.query.from.trim())
+          dateConditions.push(`s.slot_date >= $${params.length}::date`)
+        }
+        if (isValidIsoDate(req.query.to)) {
+          params.push(req.query.to.trim())
+          dateConditions.push(`s.slot_date <= $${params.length}::date`)
+        }
+      }
+      const dateSql =
+        dateConditions.length > 0 ? `AND ${dateConditions.join(' AND ')}` : ''
+      const limitSql = dateConditions.length > 0 ? '' : 'LIMIT 100'
+
       const result = await query(
         `SELECT a.id, a.clinic_id, a.slot_id, a.patient_id, a.booking_type,
                 a.status, a.has_infectious_symptoms, a.visit_reason,
@@ -44,9 +64,10 @@ export async function listAppointments(req, res, next) {
          JOIN public.slots s ON s.id = a.slot_id
          LEFT JOIN public.queue_tokens qt ON qt.appointment_id = a.id
          WHERE a.clinic_id = $1
+           ${dateSql}
          ORDER BY s.slot_date DESC, s.start_time ASC, a.created_at DESC
-         LIMIT 100`,
-        [staffClinic.id],
+         ${limitSql}`,
+        params,
       )
 
       return res.status(200).json(result.rows)
@@ -207,6 +228,25 @@ export async function createAppointment(req, res, next) {
           409,
           'This patient already has an appointment in the selected slot.',
         )
+      }
+
+      if (bookingType !== 'walk_in') {
+        const activeRes = await client.query(
+          `SELECT 1
+           FROM public.appointments a
+           JOIN public.slots s ON s.id = a.slot_id
+           WHERE a.patient_id = $1
+             AND a.status IN ('booked', 'checked_in')
+             AND s.slot_date >= CURRENT_DATE
+           LIMIT 1`,
+          [patient.id],
+        )
+        if (activeRes.rows.length > 0) {
+          throw createHttpError(
+            409,
+            'This patient already has an active appointment. Cancel it first to book another slot.',
+          )
+        }
       }
 
       const updatedSlotRes = await client.query(
@@ -382,7 +422,7 @@ export async function cancelAppointment(req, res, next) {
           `SELECT cancel_cutoff_minutes FROM public.clinics WHERE id = $1`,
           [appt.clinic_id],
         )
-        const cutoffMins = clinicRes.rows[0]?.cancel_cutoff_minutes ?? 60
+        const cutoffMins = clinicRes.rows[0]?.cancel_cutoff_minutes ?? 30
         const slotDateStr =
           slot.slot_date instanceof Date
             ? slot.slot_date.toISOString().slice(0, 10)

@@ -153,6 +153,7 @@ function adaptClinicDashboard(data = {}) {
 function normalizeClinicAppointment(row) {
   return {
     id: row.id,
+    appointmentId: row.id,
     slotId: row.slot_id || '',
     patientId: row.patient_id || '',
     patientName: row.patient_name || '',
@@ -388,4 +389,19 @@ export async function updateClinicSettings({
     method: 'PATCH',
     body: JSON.stringify(body),
   })
+}
+
+/**
+ * PATCH /api/appointments/:id/cancel (staff-scoped, bypasses patient cutoff)
+ */
+export async function cancelClinicAppointment(appointmentId, reason = '') {
+  const trimmedReason = typeof reason === 'string' ? reason.trim() : ''
+  const body = trimmedReason ? { reason: trimmedReason } : {}
+  return request(
+    `/api/appointments/${encodeURIComponent(appointmentId)}/cancel`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    },
+  )
 }

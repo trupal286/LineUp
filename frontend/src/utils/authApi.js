@@ -2,8 +2,8 @@ const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
 const AUTH_TOKEN_KEY = 'lineup_auth_token'
 const AUTH_SESSION_KEY = 'lineup_auth_session'
 
-async function fetchWithRetry(url, fetchOptions) {
-  const maxAttempts = 2
+async function fetchWithRetry(url, fetchOptions, { retryOnServer500 = false } = {}) {
+  const maxAttempts = 3
   let lastNetworkError = null
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
@@ -14,10 +14,11 @@ async function fetchWithRetry(url, fetchOptions) {
         response.status === 503 ||
         response.status === 504 ||
         (response.status === 500 &&
-          !response.headers.get('content-type')?.includes('application/json'))
+          (retryOnServer500 ||
+            !response.headers.get('content-type')?.includes('application/json')))
 
       if (isProxyTransient && attempt < maxAttempts) {
-        await new Promise((resolve) => setTimeout(resolve, 250))
+        await new Promise((resolve) => setTimeout(resolve, 300 * attempt))
         continue
       }
 
@@ -25,7 +26,7 @@ async function fetchWithRetry(url, fetchOptions) {
     } catch (err) {
       lastNetworkError = err
       if (attempt < maxAttempts) {
-        await new Promise((resolve) => setTimeout(resolve, 250))
+        await new Promise((resolve) => setTimeout(resolve, 300 * attempt))
       }
     }
   }
@@ -34,17 +35,21 @@ async function fetchWithRetry(url, fetchOptions) {
 }
 
 async function request(path, options = {}) {
-  const { headers = {}, ...rest } = options
+  const { headers = {}, retryOnServer500 = false, ...rest } = options
   let response
 
   try {
-    response = await fetchWithRetry(`${API_BASE_URL}${path}`, {
-      headers: {
-        'Content-Type': 'application/json',
-        ...headers,
+    response = await fetchWithRetry(
+      `${API_BASE_URL}${path}`,
+      {
+        headers: {
+          'Content-Type': 'application/json',
+          ...headers,
+        },
+        ...rest,
       },
-      ...rest,
-    })
+      { retryOnServer500 },
+    )
   } catch {
     const error = new Error(
       'Cannot reach the LineUp server. Make sure the backend is running.',
@@ -81,6 +86,7 @@ export function signupRequest(payload) {
 export function loginRequest(payload) {
   return request('/api/auth/login', {
     method: 'POST',
+    retryOnServer500: true,
     body: JSON.stringify(payload),
   })
 }
@@ -88,6 +94,7 @@ export function loginRequest(payload) {
 export function getMeRequest(token) {
   return request('/api/auth/me', {
     method: 'GET',
+    retryOnServer500: true,
     headers: {
       Authorization: `Bearer ${token}`,
     },
@@ -100,7 +107,7 @@ export function saveAuthSession({ token, user, patient = null, clinicStaff = [] 
   sessionStorage.setItem(AUTH_TOKEN_KEY, token)
   sessionStorage.setItem(
     AUTH_SESSION_KEY,
-    JSON.stringify({ user, patient, clinicStaff }),
+    JSON.stringify({ user, patient, clinicStaff, verifiedAt: Date.now() }),
   )
 }
 
@@ -116,9 +123,16 @@ export function getAuthSession() {
       user: parsed.user || null,
       patient: parsed.patient || null,
       clinicStaff: parsed.clinicStaff || [],
+      verifiedAt: parsed.verifiedAt || 0,
     }
   } catch {
-    return { token, user: null, patient: null, clinicStaff: [] }
+    return {
+      token,
+      user: null,
+      patient: null,
+      clinicStaff: [],
+      verifiedAt: 0,
+    }
   }
 }
 

@@ -1,6 +1,10 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { createClinicSlot, updateClinicSlot } from '../api/clinic'
+import {
+  cancelClinicAppointment,
+  createClinicSlot,
+  updateClinicSlot,
+} from '../api/clinic'
 import { handleUnauthorizedError } from '../utils/authApi'
 import {
   findBreaksBetweenSlots,
@@ -102,6 +106,8 @@ export default function ClinicBookingSlots({
 
   const [savingSlotId, setSavingSlotId] = useState('')
   const [confirmCloseSlotId, setConfirmCloseSlotId] = useState('')
+  const [confirmCancelApptId, setConfirmCancelApptId] = useState('')
+  const [cancellingApptId, setCancellingApptId] = useState('')
   const [actionError, setActionError] = useState('')
   const [actionSuccess, setActionSuccess] = useState('')
 
@@ -155,6 +161,7 @@ export default function ClinicBookingSlots({
     setEditingSlotId('')
     setEditError('')
     setConfirmCloseSlotId('')
+    setConfirmCancelApptId('')
     clearFeedback()
   }
 
@@ -317,6 +324,25 @@ export default function ClinicBookingSlots({
     }
 
     applyStatusChange(slot, 'closed', 'Slot closed.')
+  }
+
+  async function handleCancelBookingConfirm(appointmentId) {
+    if (!appointmentId || cancellingApptId) return
+    clearFeedback()
+    setCancellingApptId(appointmentId)
+    try {
+      await cancelClinicAppointment(appointmentId, 'Cancelled by clinic')
+      setConfirmCancelApptId('')
+      setActionSuccess('Appointment cancelled. Slot capacity updated.')
+      await onRefreshSlots?.()
+    } catch (error) {
+      if (handleUnauthorizedError(error, navigate)) return
+      setActionError(
+        error.message || 'Unable to cancel this appointment. Please try again.',
+      )
+    } finally {
+      setCancellingApptId('')
+    }
   }
 
   return (
@@ -667,39 +693,85 @@ export default function ClinicBookingSlots({
                       className="slot-bookings-list"
                       aria-label={`Bookings for ${formatSlotRange(slot.start_time, slot.end_time)}`}
                     >
-                      {slotBookings.map((booking) => (
-                        <li key={booking.id} className="slot-booking-row">
-                          <div className="clinic-queue-item-left">
-                            <span className="clinic-token-chip">
-                              {booking.tokenCode}
-                            </span>
-                            <div>
-                              <p className="slot-booking-name">
-                                {booking.patientName}
-                              </p>
-                              <p className="clinic-item-sub">
-                                {booking.type} • {booking.reason}
-                              </p>
-                            </div>
-                          </div>
+                      {slotBookings.map((booking) => {
+                        const apptId = booking.appointmentId || ''
+                        const canCancelBooking =
+                          Boolean(apptId) &&
+                          ['booked', 'waiting'].includes(booking.tokenStatus)
+                        const isConfirmingCancel = confirmCancelApptId === apptId
+                        const isCancelling = cancellingApptId === apptId
 
-                          <div className="clinic-badge-group">
-                            <span className={getLanePillClass(booking.lane)}>
-                              {LANE_LABELS[booking.lane] || booking.lane}
-                            </span>
-                            <span
-                              className={getPriorityPillClass(booking.priority)}
-                            >
-                              {PRIORITY_LABELS[booking.priority] ||
-                                booking.priority}
-                            </span>
-                            <span className="clinic-pill clinic-pill-muted">
-                              {TOKEN_STATUS_LABELS[booking.tokenStatus] ||
-                                booking.tokenStatus}
-                            </span>
-                          </div>
-                        </li>
-                      ))}
+                        return (
+                          <li key={booking.id} className="slot-booking-row">
+                            <div className="clinic-queue-item-left">
+                              <span className="clinic-token-chip">
+                                {booking.tokenCode}
+                              </span>
+                              <div>
+                                <p className="slot-booking-name">
+                                  {booking.patientName}
+                                </p>
+                                <p className="clinic-item-sub">
+                                  {booking.type} • {booking.reason}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="clinic-badge-group">
+                              <span className={getLanePillClass(booking.lane)}>
+                                {LANE_LABELS[booking.lane] || booking.lane}
+                              </span>
+                              <span
+                                className={getPriorityPillClass(
+                                  booking.priority,
+                                )}
+                              >
+                                {PRIORITY_LABELS[booking.priority] ||
+                                  booking.priority}
+                              </span>
+                              <span className="clinic-pill clinic-pill-muted">
+                                {TOKEN_STATUS_LABELS[booking.tokenStatus] ||
+                                  booking.tokenStatus}
+                              </span>
+                              {canCancelBooking && !isConfirmingCancel && (
+                                <button
+                                  type="button"
+                                  className="clinic-btn-outline clinic-btn-sm"
+                                  disabled={Boolean(cancellingApptId)}
+                                  onClick={() => {
+                                    clearFeedback()
+                                    setConfirmCancelApptId(apptId)
+                                  }}
+                                >
+                                  Cancel
+                                </button>
+                              )}
+                              {canCancelBooking && isConfirmingCancel && (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="clinic-btn-outline clinic-btn-sm"
+                                    disabled={isCancelling}
+                                    onClick={() => setConfirmCancelApptId('')}
+                                  >
+                                    Keep
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="clinic-btn-danger clinic-btn-sm"
+                                    disabled={isCancelling}
+                                    onClick={() =>
+                                      handleCancelBookingConfirm(apptId)
+                                    }
+                                  >
+                                    {isCancelling ? 'Cancelling...' : 'Confirm'}
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </li>
+                        )
+                      })}
                     </ul>
                   )}
                 </li>

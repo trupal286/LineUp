@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   callNextPatient,
+  cancelClinicAppointment,
   createWalkIn,
   finishCurrentPatient,
   getClinicAppointments,
@@ -106,6 +107,8 @@ export default function ClinicDashboardPage() {
 
   const [isQueueActionLoading, setIsQueueActionLoading] = useState(false)
   const [queueActionError, setQueueActionError] = useState('')
+  const [confirmCancelWaitId, setConfirmCancelWaitId] = useState('')
+  const [cancellingWaitId, setCancellingWaitId] = useState('')
 
   const [breakMessageDraft, setBreakMessageDraft] = useState('')
   const [isSavingSettings, setIsSavingSettings] = useState(false)
@@ -247,6 +250,28 @@ export default function ClinicDashboardPage() {
       )
     } finally {
       setIsQueueActionLoading(false)
+    }
+  }
+
+  async function handleCancelWaitingAppointment(appointmentId) {
+    if (!appointmentId || cancellingWaitId) return
+    setCancellingWaitId(appointmentId)
+    setQueueActionError('')
+    try {
+      await cancelClinicAppointment(appointmentId, 'Cancelled by clinic')
+      setConfirmCancelWaitId('')
+      await Promise.all([
+        loadDashboard({ silent: true }),
+        loadSlots({ silent: true }),
+        loadClinicAppointments(),
+      ])
+    } catch (error) {
+      if (handleUnauthorizedError(error, navigate)) return
+      setQueueActionError(
+        error.message || 'Unable to cancel appointment. Please try again.',
+      )
+    } finally {
+      setCancellingWaitId('')
     }
   }
 
@@ -426,6 +451,7 @@ export default function ClinicDashboardPage() {
     for (const item of queue?.waitingList || []) {
       addBooking(item.slotId, {
         id: item.id,
+        appointmentId: item.appointmentId,
         tokenId: item.id,
         tokenCode: item.tokenCode,
         patientName: item.patientName,
@@ -842,6 +868,50 @@ export default function ClinicDashboardPage() {
                               >
                                 {PRIORITY_LABELS[item.priority] || item.priority}
                               </span>
+                              {item.appointmentId &&
+                                confirmCancelWaitId !== item.appointmentId && (
+                                  <button
+                                    type="button"
+                                    className="clinic-btn-outline clinic-btn-sm"
+                                    disabled={Boolean(cancellingWaitId)}
+                                    onClick={() =>
+                                      setConfirmCancelWaitId(item.appointmentId)
+                                    }
+                                  >
+                                    Cancel
+                                  </button>
+                                )}
+                              {item.appointmentId &&
+                                confirmCancelWaitId === item.appointmentId && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      className="clinic-btn-outline clinic-btn-sm"
+                                      disabled={
+                                        cancellingWaitId === item.appointmentId
+                                      }
+                                      onClick={() => setConfirmCancelWaitId('')}
+                                    >
+                                      Keep
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="clinic-btn-danger clinic-btn-sm"
+                                      disabled={
+                                        cancellingWaitId === item.appointmentId
+                                      }
+                                      onClick={() =>
+                                        handleCancelWaitingAppointment(
+                                          item.appointmentId,
+                                        )
+                                      }
+                                    >
+                                      {cancellingWaitId === item.appointmentId
+                                        ? 'Cancelling...'
+                                        : 'Confirm'}
+                                    </button>
+                                  </>
+                                )}
                             </div>
                           </li>
                         )

@@ -1,4 +1,4 @@
-import { getAuthSession } from '../utils/authApi'
+﻿import { getAuthSession } from '../utils/authApi'
 import { normalizeSlotRow, sortSlots } from '../utils/slots'
 
 /**

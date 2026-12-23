@@ -15,14 +15,23 @@ const STAFF_ROLES = new Set(['admin', 'receptionist', 'doctor'])
  */
 export default function ProtectedRoute({ allowedRoles = null }) {
   const navigate = useNavigate()
-  const hasToken = Boolean(getAuthSession()?.token)
+  const initialSession = getAuthSession()
+  const hasToken = Boolean(initialSession?.token)
+  const hasFreshRole =
+    hasToken &&
+    Boolean(initialSession?.user?.role) &&
+    Date.now() - (initialSession?.verifiedAt || 0) < 15000
 
-  const [status, setStatus] = useState(hasToken ? 'loading' : 'unauthenticated')
-  const [verifiedRole, setVerifiedRole] = useState(null)
+  const [status, setStatus] = useState(
+    !hasToken ? 'unauthenticated' : hasFreshRole ? 'authenticated' : 'loading',
+  )
+  const [verifiedRole, setVerifiedRole] = useState(
+    hasFreshRole ? initialSession.user.role : null,
+  )
   const [verifyError, setVerifyError] = useState('')
 
   const verifySession = useCallback(
-    async (isCancelled = () => false) => {
+    async ({ background = false, isCancelled = () => false } = {}) => {
       const current = getAuthSession()
       if (!current?.token) {
         if (!isCancelled()) {
@@ -32,7 +41,7 @@ export default function ProtectedRoute({ allowedRoles = null }) {
         return
       }
 
-      if (!isCancelled()) {
+      if (!background && !isCancelled()) {
         setStatus('loading')
         setVerifyError('')
       }
@@ -53,10 +62,12 @@ export default function ProtectedRoute({ allowedRoles = null }) {
       } catch (error) {
         if (isCancelled()) return
         if (handleUnauthorizedError(error, navigate)) return
-        setVerifyError(
-          error.message || 'Unable to verify your session. Please try again.',
-        )
-        setStatus('error')
+        if (!background) {
+          setVerifyError(
+            error.message || 'Unable to verify your session. Please try again.',
+          )
+          setStatus('error')
+        }
       }
     },
     [navigate],
@@ -64,11 +75,14 @@ export default function ProtectedRoute({ allowedRoles = null }) {
 
   useEffect(() => {
     let cancelled = false
-    verifySession(() => cancelled)
+    verifySession({
+      background: hasFreshRole,
+      isCancelled: () => cancelled,
+    })
     return () => {
       cancelled = true
     }
-  }, [verifySession])
+  }, [verifySession, hasFreshRole])
 
   if (!hasToken || status === 'unauthenticated') {
     return <Navigate to="/login" replace />

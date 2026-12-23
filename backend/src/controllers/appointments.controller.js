@@ -52,6 +52,7 @@ export async function listAppointments(req, res, next) {
         `SELECT a.id, a.clinic_id, a.slot_id, a.patient_id, a.booking_type,
                 a.status, a.has_infectious_symptoms, a.visit_reason,
                 a.cancellation_reason, a.created_at, a.updated_at,
+                c.cancel_cutoff_minutes,
                 p.full_name AS patient_name, p.phone AS patient_phone,
                 TO_CHAR(s.slot_date, 'YYYY-MM-DD') AS slot_date,
                 TO_CHAR(s.start_time, 'HH24:MI:SS') AS start_time,
@@ -61,6 +62,7 @@ export async function listAppointments(req, res, next) {
                 qt.estimated_wait_minutes
          FROM public.appointments a
          JOIN public.patients p ON p.id = a.patient_id
+         JOIN public.clinics c ON c.id = a.clinic_id
          JOIN public.slots s ON s.id = a.slot_id
          LEFT JOIN public.queue_tokens qt ON qt.appointment_id = a.id
          WHERE a.clinic_id = $1
@@ -78,6 +80,7 @@ export async function listAppointments(req, res, next) {
               a.status, a.has_infectious_symptoms, a.visit_reason,
               a.cancellation_reason, a.created_at, a.updated_at,
               c.name AS clinic_name,
+              c.cancel_cutoff_minutes,
               p.full_name AS patient_name, p.phone AS patient_phone,
               TO_CHAR(s.slot_date, 'YYYY-MM-DD') AS slot_date,
               TO_CHAR(s.start_time, 'HH24:MI:SS') AS start_time,
@@ -237,7 +240,7 @@ export async function createAppointment(req, res, next) {
            JOIN public.slots s ON s.id = a.slot_id
            WHERE a.patient_id = $1
              AND a.status IN ('booked', 'checked_in')
-             AND s.slot_date >= CURRENT_DATE
+             AND s.slot_date >= (now() AT TIME ZONE 'Asia/Kolkata')::date
            LIMIT 1`,
           [patient.id],
         )
@@ -412,7 +415,11 @@ export async function cancelAppointment(req, res, next) {
       }
 
       const slotRes = await client.query(
-        `SELECT * FROM public.slots WHERE id = $1 FOR UPDATE`,
+        `SELECT *,
+                TO_CHAR(slot_date, 'YYYY-MM-DD') AS slot_date_str
+         FROM public.slots
+         WHERE id = $1
+         FOR UPDATE`,
         [appt.slot_id],
       )
       const slot = slotRes.rows[0]
@@ -423,11 +430,9 @@ export async function cancelAppointment(req, res, next) {
           [appt.clinic_id],
         )
         const cutoffMins = clinicRes.rows[0]?.cancel_cutoff_minutes ?? 30
-        const slotDateStr =
-          slot.slot_date instanceof Date
-            ? slot.slot_date.toISOString().slice(0, 10)
-            : String(slot.slot_date).slice(0, 10)
-        const slotStart = new Date(`${slotDateStr}T${slot.start_time}`)
+        const slotStart = new Date(
+          `${slot.slot_date_str}T${slot.start_time}+05:30`,
+        )
         const diffMins = (slotStart.getTime() - Date.now()) / 60000
         if (!Number.isNaN(diffMins) && diffMins < cutoffMins) {
           throw createHttpError(

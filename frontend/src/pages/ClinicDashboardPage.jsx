@@ -11,7 +11,9 @@ import {
   markNoShow,
   updateClinicSettings,
 } from '../api/clinic'
+import { checkInToken } from '../api/tokens'
 import ClinicBookingSlots from '../components/ClinicBookingSlots'
+import ClinicQrPanel from '../components/ClinicQrPanel'
 import { DEFAULT_DOCTOR_NAME } from '../config/clinicDefaults'
 import usePolling from '../hooks/usePolling'
 import '../styles/clinic.css'
@@ -94,6 +96,7 @@ export default function ClinicDashboardPage() {
   const [walkIn, setWalkIn] = useState({
     name: '',
     mobile: '',
+    age: '',
     reason: '',
     priority: 'normal',
     hasInfectiousSymptoms: false,
@@ -109,6 +112,9 @@ export default function ClinicDashboardPage() {
   const [queueActionError, setQueueActionError] = useState('')
   const [confirmCancelWaitId, setConfirmCancelWaitId] = useState('')
   const [cancellingWaitId, setCancellingWaitId] = useState('')
+  const [checkingInTokenId, setCheckingInTokenId] = useState('')
+  const [confirmCallUnarrived, setConfirmCallUnarrived] = useState(false)
+  const [showQrPanel, setShowQrPanel] = useState(false)
 
   const [breakMessageDraft, setBreakMessageDraft] = useState('')
   const [isSavingSettings, setIsSavingSettings] = useState(false)
@@ -236,6 +242,7 @@ export default function ClinicDashboardPage() {
     if (isQueueActionLoading) return
     setIsQueueActionLoading(true)
     setQueueActionError('')
+    setConfirmCallUnarrived(false)
     try {
       const updatedDashboard = await actionFn({ date: todayIso })
       setQueue(updatedDashboard)
@@ -250,6 +257,36 @@ export default function ClinicDashboardPage() {
       )
     } finally {
       setIsQueueActionLoading(false)
+    }
+  }
+
+  function handleCallNextClick() {
+    const nextUp = queue?.waitingList?.[0] || null
+    if (nextUp && nextUp.status === 'booked') {
+      setConfirmCallUnarrived(true)
+      return
+    }
+    handleQueueAction(callNextPatient)
+  }
+
+  async function handleClinicCheckIn(tokenId) {
+    if (!tokenId || checkingInTokenId) return
+    setCheckingInTokenId(tokenId)
+    setQueueActionError('')
+    try {
+      await checkInToken(tokenId)
+      await Promise.all([
+        loadDashboard({ silent: true }),
+        loadSlots({ silent: true }),
+        loadClinicAppointments(),
+      ])
+    } catch (error) {
+      if (handleUnauthorizedError(error, navigate)) return
+      setQueueActionError(
+        error.message || 'Unable to check in patient. Please try again.',
+      )
+    } finally {
+      setCheckingInTokenId('')
     }
   }
 
@@ -330,6 +367,14 @@ export default function ClinicDashboardPage() {
       nextErrors.reason = 'Reason must be 255 characters or fewer.'
     }
 
+    const trimmedAge = walkIn.age.trim()
+    if (trimmedAge !== '') {
+      const parsedAge = Number(trimmedAge)
+      if (!/^\d+$/.test(trimmedAge) || parsedAge < 0 || parsedAge > 120) {
+        nextErrors.age = 'Age must be a whole number between 0 and 120.'
+      }
+    }
+
     if (!walkIn.messagingConsent) {
       nextErrors.messagingConsent =
         'Patient consent is required for WhatsApp reminders.'
@@ -342,6 +387,7 @@ export default function ClinicDashboardPage() {
     setIsIssuingWalkIn(true)
 
     try {
+      // TODO: needs backend — age is not sent (walk-in API does not accept age or date of birth).
       const result = await createWalkIn({
         name: trimmedName,
         mobile: trimmedMobile,
@@ -360,6 +406,7 @@ export default function ClinicDashboardPage() {
       setWalkIn({
         name: '',
         mobile: '',
+        age: '',
         reason: '',
         priority: 'normal',
         hasInfectiousSymptoms: false,
@@ -598,6 +645,14 @@ export default function ClinicDashboardPage() {
               <button
                 type="button"
                 className="clinic-logout-btn"
+                onClick={() => setShowQrPanel(true)}
+              >
+                Check-in QR
+              </button>
+
+              <button
+                type="button"
+                className="clinic-logout-btn"
                 onClick={handleLogout}
               >
                 Log out
@@ -778,7 +833,7 @@ export default function ClinicDashboardPage() {
                         isQueueActionLoading ||
                         (!queue.currentPatient && queue.waitingList.length === 0)
                       }
-                      onClick={() => handleQueueAction(callNextPatient)}
+                      onClick={handleCallNextClick}
                     >
                       {isQueueActionLoading ? 'Updating...' : 'Call next'}
                     </button>
@@ -799,6 +854,37 @@ export default function ClinicDashboardPage() {
                       Finish
                     </button>
                   </div>
+                  {confirmCallUnarrived && queue.waitingList[0] && (
+                    <div
+                      className="slot-manage-subpanel is-warning"
+                      style={{ marginTop: '0.75rem' }}
+                      role="alert"
+                    >
+                      <p className="slot-confirm-text">
+                        Next patient ({queue.waitingList[0].tokenCode} ·{' '}
+                        {queue.waitingList[0].patientName}) has not arrived yet.
+                        Call anyway?
+                      </p>
+                      <div className="slot-edit-controls">
+                        <button
+                          type="button"
+                          className="clinic-btn-outline clinic-btn-sm"
+                          disabled={isQueueActionLoading}
+                          onClick={() => setConfirmCallUnarrived(false)}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          className="clinic-btn-primary clinic-btn-sm"
+                          disabled={isQueueActionLoading}
+                          onClick={() => handleQueueAction(callNextPatient)}
+                        >
+                          Call anyway
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   {queueActionError && (
                     <p
                       className="clinic-field-error"
@@ -826,6 +912,7 @@ export default function ClinicDashboardPage() {
                     </p>
                   ) : (
                     <ul className="clinic-queue-list">
+                      {/* Render waitingList strictly in the server's exact order (never re-sort client-side). */}
                       {queue.waitingList.map((item, index) => {
                         const matchedSlot = slotById[item.slotId]
                         const slotStart =
@@ -835,6 +922,7 @@ export default function ClinicDashboardPage() {
                         const slotTimeText = slotStart
                           ? formatSlotRange(slotStart, slotEnd)
                           : ''
+                        const hasArrived = item.status !== 'booked'
                         return (
                           <li key={item.id} className="clinic-queue-item">
                             <div className="clinic-queue-item-left">
@@ -857,6 +945,21 @@ export default function ClinicDashboardPage() {
                             </div>
 
                             <div className="clinic-badge-group">
+                              {item.type === 'Online' && (
+                                <span
+                                  className={
+                                    hasArrived
+                                      ? 'clinic-pill clinic-pill-teal'
+                                      : 'clinic-pill clinic-pill-muted'
+                                  }
+                                >
+                                  {hasArrived
+                                    ? item.checkedInAt
+                                      ? `Arrived at ${item.checkedInAt}`
+                                      : 'Arrived'
+                                    : 'Not arrived'}
+                                </span>
+                              )}
                               <span className="clinic-pill clinic-pill-muted">
                                 {item.type}
                               </span>
@@ -868,6 +971,18 @@ export default function ClinicDashboardPage() {
                               >
                                 {PRIORITY_LABELS[item.priority] || item.priority}
                               </span>
+                              {item.status === 'booked' && (
+                                <button
+                                  type="button"
+                                  className="clinic-btn-primary clinic-btn-sm"
+                                  disabled={Boolean(checkingInTokenId)}
+                                  onClick={() => handleClinicCheckIn(item.id)}
+                                >
+                                  {checkingInTokenId === item.id
+                                    ? 'Checking in...'
+                                    : 'Check in'}
+                                </button>
+                              )}
                               {item.appointmentId &&
                                 confirmCancelWaitId !== item.appointmentId && (
                                   <button
@@ -965,7 +1080,7 @@ export default function ClinicDashboardPage() {
                     <h2 className="clinic-item-name">Today&apos;s counts</h2>
                   </div>
 
-                  <div className="clinic-stats-grid">
+                  <div className="clinic-stats-grid clinic-stats-grid-4">
                     <div className="clinic-stat-tile">
                       <span className="clinic-stat-value">{completedCount}</span>
                       <span className="clinic-stat-label">Done</span>
@@ -976,9 +1091,16 @@ export default function ClinicDashboardPage() {
                     </div>
                     <div className="clinic-stat-tile">
                       <span className="clinic-stat-value">
+                        {queue.waitingList.filter((i) => i.status === 'waiting')
+                          .length + (queue.currentPatient ? 1 : 0)}
+                      </span>
+                      <span className="clinic-stat-label">Arrivals</span>
+                    </div>
+                    <div className="clinic-stat-tile">
+                      <span className="clinic-stat-value">
                         {openSlotsTodayCount === null ? '—' : openSlotsTodayCount}
                       </span>
-                      <span className="clinic-stat-label">Open slots today</span>
+                      <span className="clinic-stat-label">Open slots</span>
                     </div>
                   </div>
 
@@ -991,14 +1113,14 @@ export default function ClinicDashboardPage() {
                       <path
                         d="M 10 60 A 50 50 0 0 1 110 60"
                         fill="none"
-                        stroke="#E2EFECE6"
+                        stroke="color-mix(in srgb, var(--color-ink) 12%, transparent)"
                         strokeWidth="12"
                         strokeLinecap="round"
                       />
                       <path
                         d="M 10 60 A 50 50 0 0 1 110 60"
                         fill="none"
-                        stroke="#0F766E"
+                        stroke="var(--color-primary)"
                         strokeWidth="12"
                         strokeLinecap="round"
                         strokeDasharray={`${completedArc} ${arcLength}`}
@@ -1007,7 +1129,7 @@ export default function ClinicDashboardPage() {
                         <path
                           d="M 10 60 A 50 50 0 0 1 110 60"
                           fill="none"
-                          stroke="#B45309"
+                          stroke="var(--color-warning)"
                           strokeWidth="12"
                           strokeLinecap="round"
                           strokeDasharray={`${consultArc} ${arcLength}`}
@@ -1130,9 +1252,60 @@ export default function ClinicDashboardPage() {
                     </div>
 
                     <div className="clinic-field">
-                      <label htmlFor="walkin-priority" className="clinic-label">
-                        Priority
+                      <label htmlFor="walkin-age" className="clinic-label">
+                        Age (optional)
                       </label>
+                      <input
+                        id="walkin-age"
+                        type="number"
+                        min="0"
+                        max="120"
+                        step="1"
+                        className="clinic-input"
+                        placeholder="e.g. 65"
+                        value={walkIn.age}
+                        disabled={isIssuingWalkIn}
+                        aria-invalid={Boolean(walkInErrors.age)}
+                        onChange={(e) => {
+                          const nextAge = e.target.value
+                          const numeric = Number(nextAge)
+                          const isSenior =
+                            /^\d+$/.test(nextAge.trim()) &&
+                            numeric >= 60 &&
+                            numeric <= 120
+                          setWalkIn((prev) => ({
+                            ...prev,
+                            age: nextAge,
+                            priority: isSenior ? 'senior' : prev.priority,
+                          }))
+                          if (walkInErrors.age) {
+                            setWalkInErrors((prev) => ({ ...prev, age: '' }))
+                          }
+                        }}
+                      />
+                      {walkInErrors.age && (
+                        <p className="clinic-field-error" role="alert">
+                          {walkInErrors.age}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="clinic-field">
+                      <div className="clinic-label-row">
+                        <label
+                          htmlFor="walkin-priority"
+                          className="clinic-label"
+                        >
+                          Priority
+                        </label>
+                        {/^\d+$/.test(walkIn.age.trim()) &&
+                          Number(walkIn.age) >= 60 &&
+                          Number(walkIn.age) <= 120 && (
+                            <span className="clinic-pill clinic-pill-amber">
+                              Senior citizen
+                            </span>
+                          )}
+                      </div>
                       <select
                         id="walkin-priority"
                         className="clinic-input"
@@ -1438,6 +1611,12 @@ export default function ClinicDashboardPage() {
               </div>
             </section>
           )}
+        {showQrPanel && (
+          <ClinicQrPanel
+            clinicName={clinicTitle}
+            onClose={() => setShowQrPanel(false)}
+          />
+        )}
       </div>
     </main>
   )

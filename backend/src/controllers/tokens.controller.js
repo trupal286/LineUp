@@ -47,6 +47,7 @@ export async function getMyToken(req, res, next) {
               p.full_name AS patient_name,
               c.name AS clinic_name,
               c.default_consult_minutes,
+              c.cancel_cutoff_minutes,
               c.on_break,
               c.break_message,
               TO_CHAR(s.slot_date, 'YYYY-MM-DD') AS slot_date,
@@ -146,6 +147,7 @@ export async function getMyToken(req, res, next) {
       onBreak: token.on_break,
       breakMessage: token.break_message,
       clinicName: token.clinic_name,
+      cancel_cutoff_minutes: token.cancel_cutoff_minutes ?? 30,
       token: {
         id: token.id,
         tokenNumber: token.token_number,

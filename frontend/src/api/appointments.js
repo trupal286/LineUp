@@ -1,4 +1,4 @@
-﻿import { getAuthSession } from '../utils/authApi'
+import { apiRequest } from './apiClient'
 import { normalizeSlotRow, sortSlots } from '../utils/slots'
 
 /**
@@ -8,67 +8,16 @@ import { normalizeSlotRow, sortSlots } from '../utils/slots'
  * - GET /api/slots?date=YYYY-MM-DD (public)
  * - GET /api/appointments (Bearer JWT)
  * - POST /api/appointments (Bearer JWT)
+ * - PATCH /api/appointments/:id/cancel (Bearer JWT)
  *
  * Never log patient or health data to the console and never store it in localStorage.
  */
 
-const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
-
-async function request(path, { requireAuth = true, headers = {}, ...rest } = {}) {
-  const session = getAuthSession()
-
-  if (requireAuth && !session?.token) {
-    const error = new Error('Authorization token is required.')
-    error.status = 401
-    error.fieldErrors = {}
-    throw error
-  }
-
-  const authHeader = session?.token
-    ? { Authorization: `Bearer ${session.token}` }
-    : {}
-
-  let response
-  try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      headers: {
-        'Content-Type': 'application/json',
-        ...authHeader,
-        ...headers,
-      },
-      ...rest,
-    })
-  } catch {
-    const error = new Error(
-      'Cannot reach the LineUp server. Make sure the backend is running.',
-    )
-    error.status = 0
-    error.fieldErrors = {}
-    throw error
-  }
-
-  let data = null
-  try {
-    data = await response.json()
-  } catch {
-    data = null
-  }
-
-  if (!response.ok) {
-    const error = new Error(data?.message || 'Request failed.')
-    error.status = response.status
-    error.fieldErrors = data?.errors || {}
-    throw error
-  }
-
-  return data
-}
-
 /**
- * GET /api/slots?date=YYYY-MM-DD (or ?from=&to=)
+ * GET /api/slots?date=YYYY-MM-DD
  */
 export async function getSlots(slotDate) {
-  const data = await request(
+  const data = await apiRequest(
     `/api/slots?date=${encodeURIComponent(slotDate)}`,
     { method: 'GET', requireAuth: false },
   )
@@ -80,7 +29,7 @@ export async function getSlots(slotDate) {
  * For patients: returns their own appointments across all their patient profiles.
  */
 export async function getAppointments() {
-  const data = await request('/api/appointments', { method: 'GET' })
+  const data = await apiRequest('/api/appointments', { method: 'GET' })
   return Array.isArray(data) ? data : []
 }
 
@@ -106,7 +55,7 @@ export async function createAppointment({
     body.visit_reason = visit_reason.trim()
   }
 
-  const data = await request('/api/appointments', {
+  const data = await apiRequest('/api/appointments', {
     method: 'POST',
     body: JSON.stringify(body),
   })
@@ -127,8 +76,10 @@ export async function cancelAppointment(id, reason = '') {
     body.reason = reason.trim()
   }
 
-  return request(`/api/appointments/${encodeURIComponent(id)}/cancel`, {
+  return apiRequest(`/api/appointments/${encodeURIComponent(id)}/cancel`, {
     method: 'PATCH',
     body: JSON.stringify(body),
   })
 }
+
+// TODO: needs backend — atomic reschedule endpoint (e.g. PATCH /api/appointments/:id/reschedule using rescheduled_from_id)

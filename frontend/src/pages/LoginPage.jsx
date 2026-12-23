@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import AuthFormField from '../components/AuthFormField'
 import AuthTicketLayout from '../components/AuthTicketLayout'
 import { loginRequest, saveAuthSession } from '../utils/authApi'
@@ -16,6 +16,12 @@ const FIELD_VALIDATORS = {
 
 export default function LoginPage() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const nextPathRaw = searchParams.get('next') || ''
+  const safeNextPath =
+    nextPathRaw.startsWith('/') && !nextPathRaw.startsWith('//')
+      ? nextPathRaw
+      : ''
   const [role, setRole] = useState('patient')
   const [formData, setFormData] = useState({
     emailOrPhone: '',
@@ -67,7 +73,18 @@ export default function LoginPage() {
       saveAuthSession(response)
       const isClinicStaff =
         response?.user?.role && response.user.role !== 'patient'
-      navigate(isClinicStaff ? '/clinic' : '/patients')
+      if (isClinicStaff) {
+        navigate(safeNextPath.startsWith('/clinic') ? safeNextPath : '/clinic', {
+          replace: true,
+        })
+      } else {
+        navigate(
+          safeNextPath && !safeNextPath.startsWith('/clinic')
+            ? safeNextPath
+            : '/patients',
+          { replace: true },
+        )
+      }
     } catch (error) {
       if (error.fieldErrors && Object.keys(error.fieldErrors).length > 0) {
         setErrors((prev) => ({ ...prev, ...error.fieldErrors }))

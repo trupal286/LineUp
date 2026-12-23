@@ -1,3 +1,4 @@
+import { apiRequest } from './apiClient'
 import { getAuthSession } from '../utils/authApi'
 import { formatPhoneForApi } from '../utils/authValidation'
 
@@ -12,55 +13,6 @@ import { formatPhoneForApi } from '../utils/authValidation'
  *
  * Never log patient or health data to the console and never store it in localStorage.
  */
-
-const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
-
-async function request(path, options = {}) {
-  const session = getAuthSession()
-  if (!session?.token) {
-    const error = new Error('Authorization token is required.')
-    error.status = 401
-    error.fieldErrors = {}
-    throw error
-  }
-
-  const { headers = {}, ...rest } = options
-  let response
-
-  try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${session.token}`,
-        ...headers,
-      },
-      ...rest,
-    })
-  } catch {
-    const error = new Error(
-      'Cannot reach the LineUp server. Make sure the backend is running.',
-    )
-    error.status = 0
-    error.fieldErrors = {}
-    throw error
-  }
-
-  let data = null
-  try {
-    data = await response.json()
-  } catch {
-    data = null
-  }
-
-  if (!response.ok) {
-    const error = new Error(data?.message || 'Request failed.')
-    error.status = response.status
-    error.fieldErrors = data?.errors || {}
-    throw error
-  }
-
-  return data
-}
 
 function fromPatientResponse(row) {
   if (!row) return null
@@ -89,7 +41,9 @@ function toPatientPayload(payload = {}, { isUpdate = false } = {}) {
     dateOfBirth:
       typeof payload.dateOfBirth === 'string' ? payload.dateOfBirth.trim() : '',
     gender:
-      typeof payload.gender === 'string' ? payload.gender.trim().toLowerCase() : '',
+      typeof payload.gender === 'string'
+        ? payload.gender.trim().toLowerCase()
+        : '',
     messagingConsent: Boolean(payload.messagingConsent),
     conditions: Array.isArray(payload.conditions) ? [...payload.conditions] : [],
     otherCondition:
@@ -227,13 +181,13 @@ export function getInitials(fullName = '') {
 }
 
 export async function getPatients() {
-  const data = await request('/api/patients', { method: 'GET' })
+  const data = await apiRequest('/api/patients', { method: 'GET' })
   return Array.isArray(data) ? data.map(fromPatientResponse) : []
 }
 
 export async function createPatient(payload) {
   const body = toPatientPayload(payload, { isUpdate: false })
-  const data = await request('/api/patients', {
+  const data = await apiRequest('/api/patients', {
     method: 'POST',
     body: JSON.stringify(body),
   })
@@ -242,7 +196,7 @@ export async function createPatient(payload) {
 
 export async function updatePatient(id, payload) {
   const body = toPatientPayload(payload, { isUpdate: true })
-  const data = await request(`/api/patients/${encodeURIComponent(id)}`, {
+  const data = await apiRequest(`/api/patients/${encodeURIComponent(id)}`, {
     method: 'PUT',
     body: JSON.stringify(body),
   })
@@ -251,7 +205,7 @@ export async function updatePatient(id, payload) {
 
 export async function deletePatient(id) {
   try {
-    return await request(`/api/patients/${encodeURIComponent(id)}`, {
+    return await apiRequest(`/api/patients/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     })
   } catch (error) {

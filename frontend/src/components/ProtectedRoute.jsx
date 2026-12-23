@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Navigate, Outlet, useNavigate } from 'react-router-dom'
+import { Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   getAuthSession,
   getMeRequest,
@@ -15,6 +15,7 @@ const STAFF_ROLES = new Set(['admin', 'receptionist', 'doctor'])
  */
 export default function ProtectedRoute({ allowedRoles = null }) {
   const navigate = useNavigate()
+  const location = useLocation()
   const initialSession = getAuthSession()
   const hasToken = Boolean(initialSession?.token)
   const hasFreshRole =
@@ -85,7 +86,12 @@ export default function ProtectedRoute({ allowedRoles = null }) {
   }, [verifySession, hasFreshRole])
 
   if (!hasToken || status === 'unauthenticated') {
-    return <Navigate to="/login" replace />
+    const requestedPath = `${location.pathname}${location.search}`
+    const loginTarget =
+      requestedPath && requestedPath !== '/' && requestedPath !== '/login'
+        ? `/login?next=${encodeURIComponent(requestedPath)}`
+        : '/login'
+    return <Navigate to={loginTarget} replace />
   }
 
   if (status === 'loading') {

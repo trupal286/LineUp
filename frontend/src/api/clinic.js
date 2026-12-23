@@ -1,69 +1,25 @@
-import { getAuthSession } from '../utils/authApi'
+import { apiRequest } from './apiClient'
 import { formatPhoneForApi } from '../utils/authValidation'
 import { normalizeSlotRow, sortSlots } from '../utils/slots'
 
 /**
- * Clinic dashboard, slots, walk-in, and clinic bookings API layer.
+ * Clinic dashboard, slots, walk-in, queue actions, settings, and clinic bookings API layer.
  *
  * Wired to:
- * - GET /api/clinic/dashboard (read-only)
+ * - GET /api/clinic/dashboard
  * - GET /api/clinic/slots
  * - POST /api/clinic/slots
  * - PATCH /api/clinic/slots/:id
  * - POST /api/clinic/walk-in
- * - GET /api/appointments (staff-scoped, LIMIT 100)
+ * - POST /api/clinic/queue/call-next
+ * - POST /api/clinic/queue/no-show
+ * - POST /api/clinic/queue/finish
+ * - PATCH /api/clinic/settings
+ * - GET /api/appointments (staff-scoped)
+ * - PATCH /api/appointments/:id/cancel
  *
  * Never log patient or health data to the console and never store it in localStorage.
  */
-
-const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
-
-async function request(path, options = {}) {
-  const session = getAuthSession()
-  if (!session?.token) {
-    const error = new Error('Authorization token is required.')
-    error.status = 401
-    error.fieldErrors = {}
-    throw error
-  }
-
-  const { headers = {}, ...rest } = options
-  let response
-
-  try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${session.token}`,
-        ...headers,
-      },
-      ...rest,
-    })
-  } catch {
-    const error = new Error(
-      'Cannot reach the LineUp server. Make sure the backend is running.',
-    )
-    error.status = 0
-    error.fieldErrors = {}
-    throw error
-  }
-
-  let data = null
-  try {
-    data = await response.json()
-  } catch {
-    data = null
-  }
-
-  if (!response.ok) {
-    const error = new Error(data?.message || 'Request failed.')
-    error.status = response.status
-    error.fieldErrors = data?.errors || {}
-    throw error
-  }
-
-  return data
-}
 
 function normalizeQueuePatient(item) {
   if (!item) return null
@@ -153,7 +109,6 @@ function adaptClinicDashboard(data = {}) {
 function normalizeClinicAppointment(row) {
   return {
     id: row.id,
-    appointmentId: row.id,
     slotId: row.slot_id || '',
     patientId: row.patient_id || '',
     patientName: row.patient_name || '',
@@ -173,10 +128,6 @@ function normalizeClinicAppointment(row) {
   }
 }
 
-/**
- * GET /api/clinic/dashboard
- * Optional date param in YYYY-MM-DD format (defaults to server today).
- */
 export async function getClinicDashboard({ date } = {}) {
   const params = new URLSearchParams()
   if (typeof date === 'string' && date.trim() !== '') {
@@ -187,13 +138,10 @@ export async function getClinicDashboard({ date } = {}) {
     ? `/api/clinic/dashboard?${queryString}`
     : '/api/clinic/dashboard'
 
-  const data = await request(path, { method: 'GET' })
+  const data = await apiRequest(path, { method: 'GET' })
   return adaptClinicDashboard(data)
 }
 
-/**
- * GET /api/clinic/slots?from=YYYY-MM-DD&to=YYYY-MM-DD
- */
 export async function getClinicSlots({ from, to } = {}) {
   const params = new URLSearchParams()
   if (typeof from === 'string' && from.trim() !== '') {
@@ -207,13 +155,10 @@ export async function getClinicSlots({ from, to } = {}) {
     ? `/api/clinic/slots?${queryString}`
     : '/api/clinic/slots'
 
-  const data = await request(path, { method: 'GET' })
+  const data = await apiRequest(path, { method: 'GET' })
   return Array.isArray(data) ? sortSlots(data.map(normalizeSlotRow)) : []
 }
 
-/**
- * GET /api/appointments (staff-scoped)
- */
 export async function getClinicAppointments({ date, from, to } = {}) {
   const params = new URLSearchParams()
   if (typeof date === 'string' && date.trim() !== '') {
@@ -229,7 +174,7 @@ export async function getClinicAppointments({ date, from, to } = {}) {
   const qs = params.toString()
   const path = qs ? `/api/appointments?${qs}` : '/api/appointments'
 
-  const data = await request(path, { method: 'GET' })
+  const data = await apiRequest(path, { method: 'GET' })
   if (!Array.isArray(data)) return []
   return data
     .map(normalizeClinicAppointment)
@@ -240,9 +185,6 @@ export async function getClinicAppointments({ date, from, to } = {}) {
     )
 }
 
-/**
- * POST /api/clinic/slots
- */
 export async function createClinicSlot({
   slot_date,
   start_time,
@@ -260,16 +202,13 @@ export async function createClinicSlot({
     body.staff_id = staff_id
   }
 
-  const data = await request('/api/clinic/slots', {
+  const data = await apiRequest('/api/clinic/slots', {
     method: 'POST',
     body: JSON.stringify(body),
   })
   return normalizeSlotRow(data)
 }
 
-/**
- * PATCH /api/clinic/slots/:id
- */
 export async function updateClinicSlot(id, { max_patients, status } = {}) {
   const body = {}
   if (max_patients !== undefined) {
@@ -279,7 +218,7 @@ export async function updateClinicSlot(id, { max_patients, status } = {}) {
     body.status = status
   }
 
-  const data = await request(`/api/clinic/slots/${encodeURIComponent(id)}`, {
+  const data = await apiRequest(`/api/clinic/slots/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     body: JSON.stringify(body),
   })
@@ -288,6 +227,7 @@ export async function updateClinicSlot(id, { max_patients, status } = {}) {
 
 /**
  * POST /api/clinic/walk-in
+ * TODO: needs backend — store age or date of birth for walk-ins.
  */
 export async function createWalkIn({
   name,
@@ -312,7 +252,7 @@ export async function createWalkIn({
     body.slotId = slotId
   }
 
-  const data = await request('/api/clinic/walk-in', {
+  const data = await apiRequest('/api/clinic/walk-in', {
     method: 'POST',
     body: JSON.stringify(body),
   })
@@ -326,45 +266,33 @@ export async function createWalkIn({
   }
 }
 
-/**
- * POST /api/clinic/queue/call-next
- */
 export async function callNextPatient({ date } = {}) {
   const body = date ? { date } : {}
-  const data = await request('/api/clinic/queue/call-next', {
+  const data = await apiRequest('/api/clinic/queue/call-next', {
     method: 'POST',
     body: JSON.stringify(body),
   })
   return adaptClinicDashboard(data)
 }
 
-/**
- * POST /api/clinic/queue/no-show
- */
 export async function markNoShow({ date } = {}) {
   const body = date ? { date } : {}
-  const data = await request('/api/clinic/queue/no-show', {
+  const data = await apiRequest('/api/clinic/queue/no-show', {
     method: 'POST',
     body: JSON.stringify(body),
   })
   return adaptClinicDashboard(data)
 }
 
-/**
- * POST /api/clinic/queue/finish
- */
 export async function finishCurrentPatient({ date } = {}) {
   const body = date ? { date } : {}
-  const data = await request('/api/clinic/queue/finish', {
+  const data = await apiRequest('/api/clinic/queue/finish', {
     method: 'POST',
     body: JSON.stringify(body),
   })
   return adaptClinicDashboard(data)
 }
 
-/**
- * PATCH /api/clinic/settings
- */
 export async function updateClinicSettings({
   onlineBookingEnabled,
   onBreak,
@@ -385,19 +313,18 @@ export async function updateClinicSettings({
     body.defaultConsultMinutes = defaultConsultMinutes
   }
 
-  return request('/api/clinic/settings', {
+  return apiRequest('/api/clinic/settings', {
     method: 'PATCH',
     body: JSON.stringify(body),
   })
 }
 
-/**
- * PATCH /api/appointments/:id/cancel (staff-scoped, bypasses patient cutoff)
- */
 export async function cancelClinicAppointment(appointmentId, reason = '') {
-  const trimmedReason = typeof reason === 'string' ? reason.trim() : ''
-  const body = trimmedReason ? { reason: trimmedReason } : {}
-  return request(
+  const body = {}
+  if (typeof reason === 'string' && reason.trim() !== '') {
+    body.reason = reason.trim()
+  }
+  return apiRequest(
     `/api/appointments/${encodeURIComponent(appointmentId)}/cancel`,
     {
       method: 'PATCH',

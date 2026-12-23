@@ -13,6 +13,12 @@ import '../styles/book.css'
 import '../styles/patients.css'
 import { clearAuthSession, handleUnauthorizedError } from '../utils/authApi'
 import {
+  DEFAULT_CANCEL_CUTOFF_MINUTES,
+  getCancelWindowInfo,
+  isAppointmentMissed,
+  useMinuteTick,
+} from '../utils/clinicTime'
+import {
   formatDayLabel,
   formatSlotRange,
   formatSlotTime,
@@ -28,6 +34,7 @@ export default function BookAppointmentPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const [searchParams] = useSearchParams()
+  const nowMs = useMinuteTick(60000)
 
   const bookableDays = useMemo(() => getThreeDayWindow(), [])
   const todayDate = bookableDays[0]?.slot_date || ''
@@ -45,8 +52,9 @@ export default function BookAppointmentPage() {
   const [patientsError, setPatientsError] = useState('')
   const [selectedPatientId, setSelectedPatientId] = useState(initialPatientId)
 
+  // TODO: needs backend — GET /api/slots does not return clinicName or doctorName.
   const [clinicName, setClinicName] = useState('')
-  const [doctorName, setDoctorName] = useState(DEFAULT_DOCTOR_NAME)
+  const doctorName = DEFAULT_DOCTOR_NAME
 
   const [activeDayDate, setActiveDayDate] = useState(todayDate)
   const hasUserPickedTab = useRef(false)
@@ -81,14 +89,6 @@ export default function BookAppointmentPage() {
 
     try {
       const list = await getSlots(slotDate)
-      const firstWithClinic = list.find((item) => item.clinic_name)
-      if (firstWithClinic?.clinic_name) {
-        setClinicName((prev) => prev || firstWithClinic.clinic_name)
-      }
-      const firstWithDoctor = list.find((item) => item.doctor_name)
-      if (firstWithDoctor?.doctor_name) {
-        setDoctorName(firstWithDoctor.doctor_name)
-      }
       setSlotsByDate((prev) => ({ ...prev, [slotDate]: list }))
     } catch (error) {
       setSlotsErrorByDate((prev) => ({
@@ -181,14 +181,27 @@ export default function BookAppointmentPage() {
     [patients, selectedPatientId],
   )
 
-  // Block booking another appointment if the selected patient already has an active one.
-  // TODO: needs backend — enforce single active booking per patient inside POST /api/appointments.
+  // Exclude Missed (past slot end time & still booked) from blocking rebooking.
+  // TODO: needs backend — server-side job should mark unattended appointments as no_show.
   const existingActiveAppt = useMemo(() => {
     if (!selectedPatientId) return null
     return (
-      activeAppointments.find((a) => a.patient_id === selectedPatientId) || null
+      activeAppointments.find(
+        (a) =>
+          a.patient_id === selectedPatientId && !isAppointmentMissed(a, nowMs),
+      ) || null
     )
-  }, [activeAppointments, selectedPatientId])
+  }, [activeAppointments, selectedPatientId, nowMs])
+
+  const cancelWindow = useMemo(() => {
+    if (!existingActiveAppt) return null
+    return getCancelWindowInfo(
+      existingActiveAppt.slot_date,
+      existingActiveAppt.start_time,
+      existingActiveAppt.cancel_cutoff_minutes ?? DEFAULT_CANCEL_CUTOFF_MINUTES,
+      nowMs,
+    )
+  }, [existingActiveAppt, nowMs])
 
   useEffect(() => {
     setConfirmCancel(false)
@@ -253,7 +266,6 @@ export default function BookAppointmentPage() {
         has_infectious_symptoms: hasInfectiousSymptoms,
       })
 
-      // Redirect straight to the single token page (no duplicate confirmation screen).
       navigate('/my-token', {
         replace: true,
         state: {
@@ -422,10 +434,6 @@ export default function BookAppointmentPage() {
                     {selectedPatient?.fullName} already has an active
                     appointment
                   </h2>
-                  <p className="book-state-text">
-                    Cancel this appointment first if you want to book a
-                    different slot.
-                  </p>
 
                   <div
                     className="book-summary-box"
@@ -465,6 +473,17 @@ export default function BookAppointmentPage() {
                     </div>
                   </div>
 
+                  {cancelWindow && (
+                    <p
+                      className="book-state-text"
+                      style={{ fontSize: '0.8125rem' }}
+                    >
+                      {cancelWindow.isOpen
+                        ? cancelWindow.ruleMessage
+                        : cancelWindow.closedMessage}
+                    </p>
+                  )}
+
                   {cancelError && (
                     <p className="patients-alert-error" role="alert">
                       {cancelError}
@@ -491,20 +510,42 @@ export default function BookAppointmentPage() {
                       </button>
                     </div>
                   ) : (
-                    <div className="book-confirmed-actions">
+                    <div
+                      className="book-confirmed-actions"
+                      style={{
+                        gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                        maxWidth: '28rem',
+                        width: '100%',
+                      }}
+                    >
                       <Link
                         to="/my-token"
                         state={{ selectedPatientId: selectedPatient?.id }}
-                        className="patients-btn-primary"
+                        className="patients-btn-primary patients-btn-sm"
                       >
                         My Token
                       </Link>
+                      {/* TODO: needs backend — atomic reschedule endpoint */}
+                      <button
+                        type="button"
+                        className="patients-btn-outline"
+                        disabled
+                        title="Coming soon"
+                      >
+                        Change time · Soon
+                      </button>
                       <button
                         type="button"
                         className="patients-btn-danger-outline"
+                        disabled={Boolean(cancelWindow && !cancelWindow.isOpen)}
+                        title={
+                          cancelWindow && !cancelWindow.isOpen
+                            ? cancelWindow.closedMessage
+                            : undefined
+                        }
                         onClick={() => setConfirmCancel(true)}
                       >
-                        Cancel appointment
+                        Cancel
                       </button>
                     </div>
                   )}
@@ -637,7 +678,6 @@ export default function BookAppointmentPage() {
             )}
           </div>
 
-          {/* Right rail: only show symptom/confirm controls when booking is allowed */}
           {!existingActiveAppt && (
             <>
               <aside

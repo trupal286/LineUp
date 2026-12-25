@@ -13,7 +13,6 @@ import {
 } from '../api/clinic'
 import { checkInToken } from '../api/tokens'
 import ClinicBookingSlots from '../components/ClinicBookingSlots'
-import ClinicQrPanel from '../components/ClinicQrPanel'
 import { DEFAULT_DOCTOR_NAME } from '../config/clinicDefaults'
 import usePolling from '../hooks/usePolling'
 import '../styles/clinic.css'
@@ -114,7 +113,6 @@ export default function ClinicDashboardPage() {
   const [cancellingWaitId, setCancellingWaitId] = useState('')
   const [checkingInTokenId, setCheckingInTokenId] = useState('')
   const [confirmCallUnarrived, setConfirmCallUnarrived] = useState(false)
-  const [showQrPanel, setShowQrPanel] = useState(false)
 
   const [breakMessageDraft, setBreakMessageDraft] = useState('')
   const [isSavingSettings, setIsSavingSettings] = useState(false)
@@ -641,14 +639,6 @@ export default function ClinicDashboardPage() {
                   {loggedInRoleLabel}
                 </span>
               )}
-
-              <button
-                type="button"
-                className="clinic-logout-btn"
-                onClick={() => setShowQrPanel(true)}
-              >
-                Check-in QR
-              </button>
 
               <button
                 type="button"
@@ -1611,12 +1601,6 @@ export default function ClinicDashboardPage() {
               </div>
             </section>
           )}
-        {showQrPanel && (
-          <ClinicQrPanel
-            clinicName={clinicTitle}
-            onClose={() => setShowQrPanel(false)}
-          />
-        )}
       </div>
     </main>
   )

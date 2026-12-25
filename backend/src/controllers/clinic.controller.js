@@ -11,6 +11,25 @@ import {
 } from '../utils/clinic.js'
 import { normalizePhone } from '../utils/validation.js'
 
+function getIstDateAndTime(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(now)
+  const map = Object.fromEntries(parts.map((p) => [p.type, p.value]))
+  const hour = map.hour === '24' ? '00' : map.hour
+  return {
+    date: `${map.year}-${map.month}-${map.day}`,
+    time: `${hour}:${map.minute}:${map.second}`,
+  }
+}
+
 function createHttpError(status, message) {
   const err = new Error(message)
   err.status = status
@@ -496,7 +515,7 @@ export async function issueWalkInToken(req, res, next) {
       typeof body.messagingConsent === 'boolean'
         ? body.messagingConsent
         : Boolean(rawMobile)
-    const targetDate = getTodayIsoDate()
+    const { date: targetDate, time: currentTime } = getIstDateAndTime()
 
     const outcome = await withTransaction(async (client) => {
       const patientRes = await client.query(
@@ -528,6 +547,17 @@ export async function issueWalkInToken(req, res, next) {
           [body.slotId, staffClinic.id],
         )
         slot = slotRes.rows[0] || null
+        if (
+          slot &&
+          (slot.slot_date_str < targetDate ||
+            (slot.slot_date_str === targetDate &&
+              slot.end_time_str <= currentTime))
+        ) {
+          throw createHttpError(
+            409,
+            'Selected slot has already ended. Please choose an active or upcoming slot.',
+          )
+        }
       }
 
       if (!slot) {
@@ -546,30 +576,48 @@ export async function issueWalkInToken(req, res, next) {
            WHERE clinic_id = $1
              AND slot_date = $2::date
              AND status IN ('open', 'in_progress', 'full')
+             AND end_time > $3::time
            ORDER BY CASE
                       WHEN status IN ('open', 'in_progress')
                            AND booked_count < max_patients + overflow_count THEN 0
                       ELSE 1
                     END,
+                    CASE WHEN start_time <= $3::time THEN 0 ELSE 1 END,
                     start_time ASC
            LIMIT 1
            FOR UPDATE`,
-          [staffClinic.id, targetDate],
+          [staffClinic.id, targetDate, currentTime],
         )
         slot = slotRes.rows[0] || null
       }
 
       if (!slot) {
+        const existingTodayRes = await client.query(
+          `SELECT COUNT(*)::int AS cnt
+           FROM public.slots
+           WHERE clinic_id = $1
+             AND slot_date = $2::date
+             AND status <> 'cancelled'`,
+          [staffClinic.id, targetDate],
+        )
+        if ((existingTodayRes.rows[0]?.cnt || 0) > 0) {
+          throw createHttpError(
+            409,
+            'All clinic slots for today have already ended. Add a new slot to issue a walk-in token.',
+          )
+        }
+
+        const fallbackStart = currentTime < '23:30:00' ? currentTime : '23:30:00'
         const fallbackRes = await client.query(
           `INSERT INTO public.slots (clinic_id, slot_date, start_time, end_time, max_patients, status)
-           VALUES ($1, $2::date, '09:00:00'::time, '21:00:00'::time, 50, 'open')
+           VALUES ($1, $2::date, $3::time, '23:59:00'::time, 50, 'open')
            RETURNING id, clinic_id, template_id, staff_id,
                      TO_CHAR(slot_date, 'YYYY-MM-DD') AS slot_date_str,
                      TO_CHAR(start_time, 'HH24:MI:SS') AS start_time_str,
                      TO_CHAR(end_time, 'HH24:MI:SS') AS end_time_str,
                      max_patients, overflow_count, booked_count,
                      last_token_number, status, created_at`,
-          [staffClinic.id, targetDate],
+          [staffClinic.id, targetDate, fallbackStart],
         )
         slot = fallbackRes.rows[0]
       }

@@ -783,19 +783,6 @@ export default function MyTokenPage() {
                     </>
                   )}
 
-                  {/* Change time (disabled until atomic backend endpoint exists) */}
-                  {/* TODO: needs backend — atomic reschedule endpoint using rescheduled_from_id */}
-                  {canCancel && (
-                    <button
-                      type="button"
-                      className="patients-btn-outline w-full"
-                      disabled
-                      title="Coming soon"
-                    >
-                      Change time · Coming soon
-                    </button>
-                  )}
-
                   {/* Cancel appointment with IST cutoff window rule */}
                   {canCancel && (
                     <>

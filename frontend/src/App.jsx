@@ -1,7 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import ProtectedRoute from './components/ProtectedRoute'
 import BookAppointmentPage from './pages/BookAppointmentPage'
-import CheckInPage from './pages/CheckInPage'
 import ClinicDashboardPage from './pages/ClinicDashboardPage'
 import LoginPage from './pages/LoginPage'
 import MyTokenPage from './pages/MyTokenPage'
@@ -21,7 +20,6 @@ export default function App() {
 
       <Route element={<ProtectedRoute allowedRoles={PATIENT_ROLES} />}>
         <Route path="/my-token" element={<MyTokenPage />} />
-        <Route path="/check-in" element={<CheckInPage />} />
         <Route path="/patients" element={<PatientsPage />} />
         <Route path="/patients/new" element={<PatientFormPage />} />
         <Route path="/patients/:id/edit" element={<PatientFormPage />} />

@@ -513,8 +513,8 @@ export default function BookAppointmentPage() {
                     <div
                       className="book-confirmed-actions"
                       style={{
-                        gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-                        maxWidth: '28rem',
+                        gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                        maxWidth: '22rem',
                         width: '100%',
                       }}
                     >
@@ -525,15 +525,6 @@ export default function BookAppointmentPage() {
                       >
                         My Token
                       </Link>
-                      {/* TODO: needs backend — atomic reschedule endpoint */}
-                      <button
-                        type="button"
-                        className="patients-btn-outline"
-                        disabled
-                        title="Coming soon"
-                      >
-                        Change time · Soon
-                      </button>
                       <button
                         type="button"
                         className="patients-btn-danger-outline"

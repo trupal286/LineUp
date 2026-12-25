@@ -460,6 +460,18 @@ export async function cancelAppointment(req, res, next) {
         [appt.id],
       )
 
+      if (updatedTokenRes.rows[0]) {
+        await client.query(
+          `INSERT INTO public.queue_audit_log (token_id, action, old_value, new_value, performed_by)
+           VALUES ($1, 'cancelled', $2, 'cancelled', $3)`,
+          [
+            updatedTokenRes.rows[0].id,
+            appt.status,
+            req.auth.sub,
+          ],
+        )
+      }
+
       let updatedSlot = null
       if (slot && slot.booked_count > 0) {
         const nextSlotRes = await client.query(

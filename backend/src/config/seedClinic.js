@@ -11,13 +11,11 @@ const DEFAULT_CLINIC = {
 }
 
 const DEFAULT_DAILY_WINDOWS = [
-  { start: '09:00:00', end: '09:30:00', max: 8, label: '09:00 AM' },
-  { start: '10:30:00', end: '11:00:00', max: 8, label: '10:30 AM' },
-  { start: '11:30:00', end: '12:00:00', max: 8, label: '11:30 AM' },
-  { start: '14:00:00', end: '14:30:00', max: 8, label: '02:00 PM' },
-  { start: '15:30:00', end: '16:00:00', max: 8, label: '03:30 PM' },
-  { start: '17:00:00', end: '17:30:00', max: 8, label: '05:00 PM' },
-  { start: '18:30:00', end: '19:00:00', max: 8, label: '06:30 PM' },
+  { start: '09:00:00', end: '10:30:00', max: 8, label: '09:00 AM' },
+  { start: '10:30:00', end: '12:00:00', max: 8, label: '10:30 AM' },
+  { start: '14:00:00', end: '15:30:00', max: 8, label: '02:00 PM' },
+  { start: '15:30:00', end: '17:00:00', max: 8, label: '03:30 PM' },
+  { start: '17:30:00', end: '19:00:00', max: 8, label: '05:30 PM' },
 ]
 
 export function getFixedClinicCredentials() {

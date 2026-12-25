@@ -21,6 +21,7 @@ const TRANSIENT_ERROR_CODES = new Set([
   'ETIMEDOUT',
   'EPIPE',
   'ENETRESET',
+  'ECONNREFUSED',
   '57P01',
   '57P02',
   '57P03',
@@ -35,6 +36,7 @@ function isTransientConnectionError(error) {
   return (
     message.includes('Connection terminated unexpectedly') ||
     message.includes('Client has encountered a connection error') ||
+    message.includes('Connection timeout') ||
     message.includes('ECONNRESET')
   )
 }
@@ -47,7 +49,7 @@ export const pool = new Pool({
   ssl: useSsl ? { rejectUnauthorized: false } : false,
   max: 10,
   idleTimeoutMillis: 20000,
-  connectionTimeoutMillis: 10000,
+  connectionTimeoutMillis: 15000,
   keepAlive: true,
   keepAliveInitialDelayMillis: 10000,
 })
@@ -57,17 +59,21 @@ pool.on('error', (err) => {
 })
 
 /**
- * Run a parameterized SQL query against the pool, retrying once if an idle
- * remote connection was closed by Supabase/NAT.
+ * Run a parameterized SQL query against the pool, retrying up to 2 times if
+ * an idle or cold remote connection drops transiently.
  */
 export async function query(text, params) {
-  try {
-    return await pool.query(text, params)
-  } catch (error) {
-    if (isTransientConnectionError(error)) {
-      return pool.query(text, params)
+  const maxAttempts = 3
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      return await pool.query(text, params)
+    } catch (error) {
+      if (attempt < maxAttempts && isTransientConnectionError(error)) {
+        await new Promise((resolve) => setTimeout(resolve, 150 * attempt))
+        continue
+      }
+      throw error
     }
-    throw error
   }
 }
 

@@ -1,5 +1,5 @@
 import { query, withTransaction } from '../config/db.js'
-import { sendNotification } from '../services/notificationService.js'
+import { queueAppointmentNotifications } from '../services/notificationService.js'
 import {
   CLINIC_ROLES,
   computeAgeYears,
@@ -145,10 +145,13 @@ export async function createAppointment(req, res, next) {
 
     const result = await withTransaction(async (client) => {
       const patientRes = await client.query(
-        `SELECT id, user_id, clinic_id, full_name, phone,
-                TO_CHAR(date_of_birth, 'YYYY-MM-DD') AS date_of_birth_str
-         FROM public.patients
-         WHERE id = $1
+        `SELECT p.id, p.user_id, p.clinic_id, p.full_name, p.phone,
+                TO_CHAR(p.date_of_birth, 'YYYY-MM-DD') AS date_of_birth_str,
+                u.email AS user_email, u.phone AS user_phone,
+                u.notify_by_email, u.notify_by_sms
+         FROM public.patients p
+         LEFT JOIN public.users u ON u.id = p.user_id
+         WHERE p.id = $1
          LIMIT 1`,
         [patientId],
       )
@@ -352,29 +355,25 @@ export async function createAppointment(req, res, next) {
         ],
       )
 
+      await queueAppointmentNotifications(client, {
+        appointmentId: appointment.id,
+        user: {
+          email: patient.user_email,
+          phone: patient.user_phone,
+          notify_by_email: patient.notify_by_email,
+          notify_by_sms: patient.notify_by_sms,
+        },
+        slot: updatedSlot,
+        tokenCode,
+        clinicName: clinic.name,
+      })
+
       return {
         appointment,
         queue_token: tokenRes.rows[0],
         slot: formatSlotRow(updatedSlot),
-        patientUserId: patient.user_id,
-        clinicName: clinic.name,
       }
     })
-
-    if (result.patientUserId) {
-      query(
-        `SELECT id, phone, email, notify_by_email, notify_by_sms
-         FROM public.users WHERE id = $1 LIMIT 1`,
-        [result.patientUserId],
-      ).then(({ rows }) => {
-        void sendNotification(rows[0], 'booking_confirmed', {
-          tokenCode: result.queue_token.token_code,
-          clinicName: result.clinicName,
-        })
-      }).catch((error) => console.error('[notification] Could not load booking recipient:', error.message))
-    }
-    delete result.patientUserId
-    delete result.clinicName
 
     return res.status(201).json(result)
   } catch (error) {

@@ -65,6 +65,8 @@ npm run dev
 
 Set `DATABASE_URL`, `DB_SSL`, and a private `JWT_SECRET` in `backend/.env`. The seeded clinic account can be configured with the optional `CLINIC_LOGIN_*` variables. Email and SMS credentials are optional. Without them, notification payloads are printed to the backend console.
 
+After a patient books an appointment, the API queues an immediate confirmation and email/SMS reminders for 30 and 15 minutes before the slot. Reminders are queued only when the booking is made early enough and the user's channel preference is enabled. To deliver them to real inboxes and phones, uncomment and fill in the SMTP and Twilio settings in `backend/.env`. Mocked deliveries are labeled in the backend log and do not reach patients.
+
 In a second terminal, from the repository root:
 
 ```powershell

@@ -7,21 +7,24 @@ import PatientPicker from '../components/PatientPicker'
 import usePolling from '../hooks/usePolling'
 import '../styles/book.css'
 import '../styles/patients.css'
+import '../styles/myToken.css'
 import {
   clearAuthSession,
   getAuthSession,
   handleUnauthorizedError,
 } from '../utils/authApi'
 import {
+  CLINIC_TIME_ZONE,
   DEFAULT_CANCEL_CUTOFF_MINUTES,
   formatTimeIst,
   getCancelWindowInfo,
   getCheckInWindowState,
   getTodayIsoIst,
   isAppointmentMissed,
+  parseSlotDateTimeIst,
   useMinuteTick,
 } from '../utils/clinicTime'
-import { formatDayLabel, formatSlotRange } from '../utils/slots'
+import { addDaysIso, formatDayLabel, formatSlotRange } from '../utils/slots'
 
 const MAX_UNTRUNCATED_AHEAD = 5
 const VISIBLE_MIDDLE_DOTS_WHEN_LONG = 2
@@ -43,64 +46,117 @@ const TOKEN_STATUS_LABELS = {
   missed: 'Missed',
 }
 
-function getHeaderState(peopleAhead, status) {
-  if (status === 'in_consultation' || status === 'called') {
+const TERMINAL_STATUS_MESSAGES = {
+  completed: 'This visit is completed.',
+  cancelled: 'This appointment was cancelled.',
+  no_show: 'This appointment was marked as no-show.',
+  missed: 'This appointment was missed.',
+}
+
+function formatFutureDayPhraseIst(slotDate, todayIso) {
+  const normalized = String(slotDate || '').trim().slice(0, 10)
+  if (!normalized) return 'on a later day'
+  if (normalized === addDaysIso(todayIso, 1)) return 'tomorrow'
+  const dt = parseSlotDateTimeIst(normalized, '12:00:00')
+  if (!dt) return normalized
+  return dt.toLocaleDateString('en-US', {
+    timeZone: CLINIC_TIME_ZONE,
+    weekday: 'long',
+    day: 'numeric',
+    month: 'short',
+  })
+}
+
+function getTokenDisplayState({
+  status,
+  peopleAhead,
+  slotDate,
+  startTime,
+  todayIso,
+}) {
+  const normalizedDate = String(slotDate || '').trim().slice(0, 10)
+  const isFutureDay = Boolean(normalizedDate && normalizedDate > todayIso)
+
+  if (status === 'completed' || status === 'cancelled' || status === 'no_show' || status === 'missed') {
     return {
-      bandClasses: 'bg-warning text-white',
-      statusLabel: status === 'called' ? 'Called' : 'In consultation',
-      headline: status === 'called' ? 'Please go in now' : 'With the doctor',
-      subtext:
-        'Your token has been called. Please proceed to the consultation room.',
-      alertBadgeClasses: 'bg-warning/10 text-warning border-warning/30',
-      alertDotClasses: 'bg-warning',
-      alertTitle: status === 'called' ? 'Called' : 'In consultation',
-      alertMessage:
-        'Your token is up now. Please head straight to the clinic desk or consultation room.',
+      variant: 'neutral',
+      badgeLabel: TOKEN_STATUS_LABELS[status] || status,
+      message: TERMINAL_STATUS_MESSAGES[status] || 'This visit is no longer active.',
+      subtitle: 'View past visits anytime in your History tab.',
+      isFutureDay: false,
+      showQueueDots: false,
     }
   }
 
-  if (peopleAhead <= 2) {
+  if (status === 'called' || status === 'in_consultation') {
     return {
-      bandClasses: 'bg-warning text-white',
-      statusLabel: "You're next soon",
-      headline: "You're next soon",
-      subtext:
-        peopleAhead === 0
-          ? 'Please proceed to the consultation room.'
-          : `${peopleAhead} ${peopleAhead === 1 ? 'turn' : 'turns'} away — stay near the waiting area.`,
-      alertBadgeClasses: 'bg-warning/10 text-warning border-warning/30',
-      alertDotClasses: 'bg-warning',
-      alertTitle: "You're next soon",
-      alertMessage:
-        peopleAhead === 0
-          ? 'Your token is up now. Please head straight to the clinic desk or consultation room.'
-          : 'Your turn is coming up shortly. Please stay near the waiting area so you do not miss your call.',
+      variant: 'teal',
+      badgeLabel: status === 'called' ? 'Called' : 'In consultation',
+      message: "It's your turn. Please go to the consultation room.",
+      subtitle: "It's your turn. Please go to the consultation room.",
+      isFutureDay: false,
+      showQueueDots: true,
+    }
+  }
+
+  if (isFutureDay) {
+    const dayPhrase = formatFutureDayPhraseIst(normalizedDate, todayIso)
+    const timeLabel = formatTimeIst(startTime)
+    const message = timeLabel
+      ? `Your appointment is ${dayPhrase} at ${timeLabel}.`
+      : `Your appointment is ${dayPhrase}.`
+    return {
+      variant: 'teal',
+      badgeLabel: 'Upcoming',
+      message,
+      subtitle: message,
+      isFutureDay: true,
+      showQueueDots: false,
+    }
+  }
+
+  if (status === 'waiting') {
+    if (peopleAhead <= 2) {
+      return {
+        variant: 'amber',
+        badgeLabel: "You're next soon",
+        message:
+          'Your turn is coming up shortly. Please stay near the waiting area so you do not miss your call.',
+        subtitle: 'Stay near the waiting area — your turn is coming up soon.',
+        isFutureDay: false,
+        showQueueDots: true,
+      }
+    }
+
+    return {
+      variant: 'teal',
+      badgeLabel: "You're in the queue",
+      message:
+        "You're in the queue. Wait times are approximate and update as the queue moves.",
+      subtitle: 'Track your live queue position and approximate wait below.',
+      isFutureDay: false,
+      showQueueDots: true,
     }
   }
 
   return {
-    bandClasses: 'bg-primary text-white',
-    statusLabel: 'Waiting',
-    headline: `You're ${peopleAhead} turns away`,
-    subtext: 'You can wait comfortably until your turn gets closer.',
-    alertBadgeClasses: 'bg-primary/10 text-primary border-primary/30',
-    alertDotClasses: 'bg-primary',
-    alertTitle: 'Waiting',
-    alertMessage:
-      'Wait times are approximate and update as the queue moves.',
+    variant: 'teal',
+    badgeLabel: 'Not checked in',
+    message: 'Check in when you arrive.',
+    subtitle: 'Check in when you arrive at the clinic.',
+    isFutureDay: false,
+    showQueueDots: true,
   }
 }
 
 function getHistoryBadgeClass(status) {
-  if (status === 'completed') return 'bg-primary/10 text-primary border-primary/25'
-  if (status === 'missed' || status === 'no_show') {
-    return 'bg-warning/10 text-warning border-warning/30'
-  }
-  return 'bg-danger/10 text-danger border-danger/25'
+  if (status === 'completed') return 'my-token-history-badge is-completed'
+  if (status === 'cancelled') return 'my-token-history-badge is-cancelled'
+  return 'my-token-history-badge is-neutral'
 }
 
 function buildQueueDots(peopleAhead) {
-  if (peopleAhead === 0) {
+  if (peopleAhead <= 0) {
     return { items: [{ type: 'you', key: 'you' }] }
   }
 
@@ -323,7 +379,14 @@ export default function MyTokenPage() {
   const yourToken = tokenMatchesSelection
     ? tokenData.yourToken
     : activeMatchingAppt?.token_code || '—'
-  const nowServing = tokenMatchesSelection ? tokenData.nowServing || '—' : '—'
+  const apiNowServing =
+    tokenMatchesSelection &&
+    typeof tokenData?.nowServing === 'string' &&
+    tokenData.nowServing.trim() !== '' &&
+    tokenData.nowServing.trim() !== '—'
+      ? tokenData.nowServing.trim()
+      : ''
+  const nowServing = apiNowServing || '—'
   const peopleAhead = tokenMatchesSelection ? tokenData.peopleAhead : 0
   const waitMinutes = tokenMatchesSelection
     ? tokenData.waitMinutes
@@ -417,8 +480,8 @@ export default function MyTokenPage() {
 
   if (isLoading) {
     return (
-      <main className="min-h-screen bg-background px-4 py-12 text-ink">
-        <div className="mx-auto w-full max-w-md text-center">
+      <main className="patients-page my-token-page">
+        <div className="px-4 py-12 text-center">
           <p className="text-sm font-semibold text-ink/70" role="status">
             Loading your live token...
           </p>
@@ -429,8 +492,8 @@ export default function MyTokenPage() {
 
   if (loadError) {
     return (
-      <main className="min-h-screen bg-background px-4 py-8 text-ink">
-        <div className="mx-auto w-full max-w-md">
+      <main className="patients-page my-token-page">
+        <div className="mx-auto w-full max-w-md px-4 py-8">
           <section
             role="alert"
             className="rounded-2xl border border-danger/30 bg-white p-6 shadow-sm"
@@ -449,7 +512,7 @@ export default function MyTokenPage() {
             <button
               type="button"
               onClick={() => loadTokenState({ silent: false })}
-              className="mt-4 cursor-pointer rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white transition hover:brightness-95"
+              className="patients-btn-primary mt-4"
             >
               Retry
             </button>
@@ -460,59 +523,65 @@ export default function MyTokenPage() {
   }
 
   const hasActive = Boolean(activeMatchingAppt) || tokenMatchesSelection
-  const header = hasActive
-    ? getHeaderState(peopleAhead, currentStatus)
+  const displayState = hasActive
+    ? getTokenDisplayState({
+        status: currentStatus,
+        peopleAhead,
+        slotDate: activeSlotDate,
+        startTime: activeStartTime,
+        todayIso,
+      })
     : {
-        bandClasses: 'bg-primary text-white',
-        statusLabel: 'No active token',
-        headline: 'My Token',
-        subtext: 'Book an appointment or view your visit history.',
-        alertBadgeClasses: 'bg-primary/10 text-primary border-primary/30',
-        alertDotClasses: 'bg-primary',
-        alertTitle: 'Idle',
-        alertMessage: '',
+        variant: 'neutral',
+        badgeLabel: 'No active token',
+        message: 'Book an appointment to get your live queue token.',
+        subtitle: 'Book an appointment or view your visit history.',
+        isFutureDay: false,
+        showQueueDots: false,
       }
+
   const { items: queueItems } = buildQueueDots(peopleAhead)
+  const showNowServingMetric = displayState.isFutureDay
+    ? Boolean(apiNowServing)
+    : true
+  const showApproxWaitMetric = !displayState.isFutureDay
+  const showMetricsSection = showNowServingMetric || showApproxWaitMetric
 
   return (
-    <main className="min-h-screen bg-background pb-10 text-ink md:pb-14">
-      <header
-        className={`${header.bandClasses} px-4 pt-6 pb-20 transition-colors md:px-8 md:pt-8 md:pb-24`}
-      >
-        <div className="mx-auto w-full max-w-md md:max-w-xl lg:max-w-4xl">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <span className="text-lg font-bold tracking-tight">LineUp</span>
+    <main className="patients-page my-token-page">
+      <header className="patients-header">
+        <div className="patients-header-inner">
+          <div className="patients-topbar">
+            <div className="patients-brand-group">
+              <Link to="/patients" className="patients-brand">
+                LineUp
+              </Link>
               {session?.user?.fullName && (
                 <span className="hidden text-xs font-medium text-white/80 sm:inline">
                   • {session.user.fullName}
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-2">
-              <Link
-                to="/book"
-                className="rounded-full border border-white/25 bg-white/10 px-3 py-1 text-xs font-semibold text-white transition hover:bg-white/20"
-              >
+
+            <div className="patients-nav-actions">
+              <Link to="/book" className="patients-header-link">
                 Book
               </Link>
               <button
                 type="button"
+                className="patients-logout-btn"
                 onClick={handleLogout}
-                className="cursor-pointer rounded-full border border-white/25 bg-white/10 px-3 py-1 text-xs font-semibold text-white transition hover:bg-white/20"
               >
                 Log out
               </button>
             </div>
           </div>
 
-          <h1 className="mt-5 text-2xl font-extrabold tracking-tight sm:text-3xl">
-            {header.headline}
-          </h1>
-          <p className="mt-1.5 text-sm text-white/90">{header.subtext}</p>
+          <h1 className="patients-title">My Token</h1>
+          <p className="patients-subtitle">{displayState.subtitle}</p>
 
           <div
-            className="mt-4 inline-flex gap-1 rounded-xl bg-white/15 p-1"
+            className="my-token-tabs"
             role="tablist"
             aria-label="Token view"
           >
@@ -521,11 +590,7 @@ export default function MyTokenPage() {
               role="tab"
               aria-selected={viewTab === 'active'}
               onClick={() => setViewTab('active')}
-              className={`cursor-pointer rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
-                viewTab === 'active'
-                  ? 'bg-white text-primary'
-                  : 'text-white/90 hover:bg-white/10'
-              }`}
+              className={`my-token-tab${viewTab === 'active' ? ' is-active' : ''}`}
             >
               Active
             </button>
@@ -534,11 +599,7 @@ export default function MyTokenPage() {
               role="tab"
               aria-selected={viewTab === 'history'}
               onClick={() => setViewTab('history')}
-              className={`cursor-pointer rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
-                viewTab === 'history'
-                  ? 'bg-white text-primary'
-                  : 'text-white/90 hover:bg-white/10'
-              }`}
+              className={`my-token-tab${viewTab === 'history' ? ' is-active' : ''}`}
             >
               History ({historyAppointments.length})
             </button>
@@ -546,7 +607,7 @@ export default function MyTokenPage() {
         </div>
       </header>
 
-      <div className="mx-auto -mt-12 flex w-full max-w-md flex-col gap-4 px-4 md:-mt-14 md:max-w-xl md:gap-5 md:px-8 lg:max-w-4xl">
+      <div className="my-token-main">
         {statusBanner && (
           <div role="status" className="book-saved-banner">
             {statusBanner}
@@ -556,7 +617,7 @@ export default function MyTokenPage() {
         {viewTab === 'history' ? (
           <section
             aria-label="Appointment history"
-            className="rounded-2xl bg-white p-5 shadow-md ring-1 ring-ink/5 md:p-6"
+            className="my-token-card"
           >
             <h2 className="text-base font-bold text-ink">Visit History</h2>
             {historyAppointments.length === 0 ? (
@@ -566,11 +627,8 @@ export default function MyTokenPage() {
             ) : (
               <ul className="mt-4 flex flex-col gap-3">
                 {historyAppointments.map((item) => (
-                  <li
-                    key={item.id}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-ink/10 bg-background p-3.5"
-                  >
-                    <div>
+                  <li key={item.id} className="my-token-history-item">
+                    <div className="min-w-0">
                       <p className="text-sm font-bold text-ink">
                         {item.patient_name}{' '}
                         {item.token_code ? `· ${item.token_code}` : ''}
@@ -584,12 +642,13 @@ export default function MyTokenPage() {
                           {item.visit_reason}
                         </p>
                       )}
+                      {TERMINAL_STATUS_MESSAGES[item.displayStatus] && (
+                        <p className="mt-0.5 text-xs text-ink/65">
+                          {TERMINAL_STATUS_MESSAGES[item.displayStatus]}
+                        </p>
+                      )}
                     </div>
-                    <span
-                      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-bold ${getHistoryBadgeClass(
-                        item.displayStatus,
-                      )}`}
-                    >
+                    <span className={getHistoryBadgeClass(item.displayStatus)}>
                       {TOKEN_STATUS_LABELS[item.displayStatus] ||
                         item.displayStatus}
                     </span>
@@ -599,26 +658,20 @@ export default function MyTokenPage() {
             )}
           </section>
         ) : !hasActive ? (
-          <section className="rounded-2xl bg-white p-6 text-center shadow-md ring-1 ring-ink/5">
+          <section className="my-token-card text-center">
             <h2 className="text-xl font-bold text-ink">No active appointment</h2>
             <p className="mt-2 text-sm text-ink/75">
               Book an appointment to get your live queue token and wait-time
               updates.
             </p>
-            <Link
-              to="/book"
-              className="mt-5 inline-flex items-center justify-center rounded-xl bg-primary px-5 py-2.5 text-sm font-bold text-white transition hover:brightness-95"
-            >
+            <Link to="/book" className="patients-btn-primary mt-5">
               Book appointment
             </Link>
           </section>
         ) : (
           <>
             {tokenMatchesSelection && tokenData.onBreak && (
-              <div
-                role="status"
-                className="rounded-2xl border border-warning/35 bg-white px-4 py-3 text-sm font-semibold text-warning shadow-sm"
-              >
+              <div role="status" className="my-token-break-card">
                 Doctor on break — {tokenData.breakMessage || 'Back shortly.'}
               </div>
             )}
@@ -626,7 +679,7 @@ export default function MyTokenPage() {
             {patientsWithActiveBookings.length > 1 && (
               <section
                 aria-label="Switch active patient token"
-                className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-ink/5"
+                className="my-token-card"
               >
                 <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink/60">
                   Active bookings
@@ -643,25 +696,17 @@ export default function MyTokenPage() {
               </section>
             )}
 
-            <div className="flex flex-col gap-4 md:gap-6 lg:grid lg:grid-cols-12 lg:items-start lg:gap-6">
+            <div className="my-token-grid">
               {/* Ticket Card */}
               <section
                 aria-label="My token ticket"
-                className="overflow-hidden rounded-2xl bg-white shadow-md ring-1 ring-ink/5 lg:col-span-5"
+                className="patients-ticket my-token-ticket-col"
               >
-                <div className="px-6 pt-6 pb-5 text-center md:pt-7 md:pb-6">
+                <div className="my-token-ticket-top">
                   <p className="text-xs font-semibold uppercase tracking-wider text-ink/60">
                     Your Token
                   </p>
-                  <p
-                    className={`mt-2 text-5xl font-extrabold tracking-tight ${
-                      tokenMatchesSelection && peopleAhead <= 2
-                        ? 'text-warning'
-                        : 'text-primary'
-                    }`}
-                  >
-                    {yourToken}
-                  </p>
+                  <p className="my-token-code">{yourToken}</p>
                   {(activePatientName || activeSlotDate) && (
                     <p className="mt-2 text-xs font-semibold text-ink/70">
                       {activePatientName}
@@ -678,40 +723,49 @@ export default function MyTokenPage() {
                   )}
                 </div>
 
-                <div className="relative flex items-center" aria-hidden="true">
-                  <span className="-ml-3 h-6 w-6 shrink-0 rounded-full bg-background shadow-inner" />
-                  <div className="w-full border-t-2 border-dashed border-ink/15" />
-                  <span className="-mr-3 h-6 w-6 shrink-0 rounded-full bg-background shadow-inner" />
+                <div className="patients-tear-line" aria-hidden="true">
+                  <span className="patients-tear-notch patients-tear-notch-left" />
+                  <div className="patients-tear-dashes" />
+                  <span className="patients-tear-notch patients-tear-notch-right" />
                 </div>
 
-                <div className="grid grid-cols-2 divide-x divide-ink/10 px-4 py-5 text-center md:py-6">
-                  <div className="px-2">
-                    <p className="text-xs font-medium text-ink/65">
-                      Now serving
-                    </p>
-                    <p className="mt-1 text-2xl font-bold text-ink">
-                      {nowServing}
-                    </p>
+                {showMetricsSection && (
+                  <div
+                    className={`my-token-metrics${
+                      showNowServingMetric && showApproxWaitMetric
+                        ? ''
+                        : ' is-single'
+                    }`}
+                  >
+                    {showNowServingMetric && (
+                      <div className="my-token-metric-cell">
+                        <p className="text-xs font-medium text-ink/65">
+                          Now serving
+                        </p>
+                        <p className="mt-1 text-2xl font-bold text-ink">
+                          {nowServing}
+                        </p>
+                      </div>
+                    )}
+                    {showApproxWaitMetric && (
+                      <div className="my-token-metric-cell">
+                        <p className="text-xs font-medium text-ink/65">
+                          Approx. wait
+                        </p>
+                        <p className="mt-1 text-2xl font-bold text-ink">
+                          {typeof waitMinutes === 'number'
+                            ? `~${waitMinutes} min`
+                            : '—'}
+                        </p>
+                      </div>
+                    )}
                   </div>
-                  <div className="px-2">
-                    <p className="text-xs font-medium text-ink/65">
-                      Approx. wait
-                    </p>
-                    <p className="mt-1 text-2xl font-bold text-ink">
-                      {typeof waitMinutes === 'number'
-                        ? `~${waitMinutes} min`
-                        : '—'}
-                    </p>
-                  </div>
-                </div>
+                )}
 
                 {/* Arrival Check-in */}
-                <div className="border-t border-ink/10 px-5 py-4 flex flex-col gap-3">
+                <div className="my-token-actions">
                   {currentStatus === 'waiting' && (
-                    <div
-                      role="status"
-                      className="rounded-xl border border-primary/25 bg-primary/10 px-3 py-2 text-center text-xs font-semibold text-primary"
-                    >
+                    <div role="status" className="my-token-checked-in-pill">
                       {checkedInSuccessText ||
                         (tokenData?.token?.checkedInAt
                           ? `You're checked in at ${formatTimeIst(tokenData.token.checkedInAt)}.`
@@ -722,13 +776,13 @@ export default function MyTokenPage() {
                   {canAttemptCheckIn && (
                     <>
                       {checkInWindow?.state === 'too_early' && (
-                        <p className="text-xs text-warning font-semibold text-center">
+                        <p className="text-xs font-semibold text-ink/70 text-center">
                           Check-in normally opens at {checkInWindow.opensAtLabel}{' '}
                           (30 min before slot).
                         </p>
                       )}
                       {checkInWindow?.state === 'too_late' && (
-                        <p className="text-xs text-danger font-semibold text-center">
+                        <p className="text-xs font-semibold text-danger text-center">
                           Slot ended at {checkInWindow.closesAtLabel}. Ask
                           reception if you arrived late.
                         </p>
@@ -742,16 +796,16 @@ export default function MyTokenPage() {
                       {confirmEarlyCheckIn ? (
                         <div
                           role="alert"
-                          className="rounded-xl border border-warning/35 bg-warning/10 p-3 text-center"
+                          className="my-token-notice-box text-center"
                         >
-                          <p className="text-xs font-bold text-warning">
+                          <p className="text-xs font-bold text-ink">
                             Checking in early
                           </p>
                           <p className="mt-1 text-xs text-ink/75">
                             Your slot starts at{' '}
                             {formatTimeIst(activeStartTime)}. Check in now?
                           </p>
-                          <div className="mt-2 grid grid-cols-2 gap-2">
+                          <div className="my-token-two-btn-grid mt-2">
                             <button
                               type="button"
                               className="patients-btn-outline"
@@ -783,6 +837,19 @@ export default function MyTokenPage() {
                     </>
                   )}
 
+                  {/* Change time (disabled until atomic backend endpoint exists) */}
+                  {/* TODO: needs backend — atomic reschedule endpoint using rescheduled_from_id */}
+                  {canCancel && (
+                    <button
+                      type="button"
+                      className="patients-btn-outline w-full"
+                      disabled
+                      title="Coming soon"
+                    >
+                      Change time · Coming soon
+                    </button>
+                  )}
+
                   {/* Cancel appointment with IST cutoff window rule */}
                   {canCancel && (
                     <>
@@ -807,7 +874,7 @@ export default function MyTokenPage() {
                           <p className="text-xs font-semibold text-ink/80">
                             Cancel this appointment?
                           </p>
-                          <div className="grid grid-cols-2 gap-2">
+                          <div className="my-token-two-btn-grid">
                             <button
                               type="button"
                               className="patients-btn-outline"
@@ -849,24 +916,30 @@ export default function MyTokenPage() {
               </section>
 
               {/* Right Column */}
-              <div className="flex flex-col gap-4 md:gap-6 lg:col-span-7">
+              <div className="my-token-side">
                 <section
                   aria-label="Queue progress"
-                  className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-ink/5 md:p-6"
+                  className="my-token-card"
                 >
-                  <div className="flex items-center justify-between text-xs font-medium text-ink/70">
+                  <div className="my-token-card-head text-xs font-medium text-ink/70">
                     <span>Queue progress</span>
                     <span>
-                      {tokenMatchesSelection
-                        ? `${peopleAhead} ${peopleAhead === 1 ? 'person' : 'people'} ahead`
-                        : TOKEN_STATUS_LABELS[currentStatus] || currentStatus}
+                      {displayState.isFutureDay
+                        ? 'Upcoming'
+                        : tokenMatchesSelection
+                          ? `${peopleAhead} ${peopleAhead === 1 ? 'person' : 'people'} ahead`
+                          : TOKEN_STATUS_LABELS[currentStatus] || currentStatus}
                     </span>
                   </div>
 
-                  {tokenMatchesSelection ? (
-                    <div className="relative mt-5 flex items-center justify-between gap-2 px-1">
+                  {displayState.isFutureDay ? (
+                    <p className="mt-3 text-sm text-ink/75">
+                      Queue starts on the day
+                    </p>
+                  ) : tokenMatchesSelection && displayState.showQueueDots ? (
+                    <div className="my-token-queue-track">
                       <div
-                        className="absolute right-4 left-4 top-3 h-0.5 bg-ink/15"
+                        className="my-token-queue-line"
                         aria-hidden="true"
                       />
 
@@ -875,10 +948,10 @@ export default function MyTokenPage() {
                           return (
                             <div
                               key={item.key}
-                              className="relative z-10 flex flex-col items-center gap-1.5"
+                              className="my-token-queue-node"
                             >
-                              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary ring-4 ring-white">
-                                <span className="h-2 w-2 rounded-full bg-white" />
+                              <span className="my-token-queue-dot">
+                                <span className="my-token-queue-dot-inner" />
                               </span>
                               <span className="text-[11px] font-semibold text-primary">
                                 {nowServing}
@@ -891,12 +964,12 @@ export default function MyTokenPage() {
                           return (
                             <div
                               key={item.key}
-                              className="relative z-10 flex flex-col items-center gap-1.5"
+                              className="my-token-queue-node"
                             >
-                              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-warning ring-4 ring-white">
-                                <span className="h-2 w-2 rounded-full bg-white" />
+                              <span className="my-token-queue-dot-you">
+                                <span className="my-token-queue-dot-inner" />
                               </span>
-                              <span className="rounded-full bg-warning/10 px-2 py-0.5 text-[11px] font-bold text-warning">
+                              <span className="my-token-queue-you-label">
                                 You
                               </span>
                             </div>
@@ -907,12 +980,12 @@ export default function MyTokenPage() {
                           return (
                             <div
                               key={item.key}
-                              className="relative z-10 flex flex-col items-center gap-1.5"
+                              className="my-token-queue-node"
                             >
-                              <span className="rounded-full border border-ink/15 bg-background px-2 py-0.5 text-[11px] font-semibold text-ink/75 ring-2 ring-white">
+                              <span className="my-token-queue-more">
                                 +{item.count} more
                               </span>
-                              <span className="text-[11px] text-transparent select-none">
+                              <span className="text-[11px] select-none">
                                 &nbsp;
                               </span>
                             </div>
@@ -922,12 +995,12 @@ export default function MyTokenPage() {
                         return (
                           <div
                             key={item.key}
-                            className="relative z-10 flex flex-col items-center gap-1.5"
+                            className="my-token-queue-node"
                           >
                             <span className="flex h-6 w-6 items-center justify-center">
-                              <span className="h-3 w-3 rounded-full bg-primary/35 ring-4 ring-white" />
+                              <span className="my-token-queue-dot-mid" />
                             </span>
-                            <span className="text-[11px] text-transparent select-none">
+                            <span className="text-[11px] select-none">
                               &nbsp;
                             </span>
                           </div>
@@ -943,24 +1016,26 @@ export default function MyTokenPage() {
 
                 <section
                   aria-label="Turn alert message"
-                  className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-ink/5 md:p-6"
+                  className="my-token-card"
                 >
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="my-token-card-head">
                     <span className="text-xs font-semibold uppercase tracking-wider text-ink/60">
                       Status message
                     </span>
                     <span
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${header.alertBadgeClasses}`}
+                      className={`my-token-status-badge is-${displayState.variant}`}
                     >
                       <span
-                        className={`h-2 w-2 rounded-full ${header.alertDotClasses}`}
+                        className={`my-token-status-dot is-${displayState.variant}`}
                         aria-hidden="true"
                       />
-                      <span>{header.alertTitle}</span>
+                      <span>{displayState.badgeLabel}</span>
                     </span>
                   </div>
-                  <p className="mt-2.5 text-sm leading-relaxed text-ink/85">
-                    {header.alertMessage}
+                  <p
+                    className={`my-token-status-banner is-${displayState.variant}`}
+                  >
+                    {displayState.message}
                   </p>
                 </section>
               </div>
